@@ -3,12 +3,14 @@
 #include <GfxRenderer.h>
 #include <HalPowerManager.h>
 #include <I18n.h>
+#include <LeoSign.h>
 #include <LeoTodo.h>
 #include <LeoUi.h>
 #include <Logging.h>
 #include <SecureHttpClient.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include <esp_random.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -118,16 +120,42 @@ void LeoSyncActivity::runSync() {
   if (servers[0] == servers[1]) servers[1].clear();
   LOG_INF("LEO", "Sync: found '%s', configured '%s'", servers[0].c_str(), config.server.c_str());
 
+  // The token never leaves the reader. Leo first proves it holds the token by
+  // answering a random challenge; only then is the list sent, signed, and Leo's
+  // reply is accepted only with Leo's signature (lib/Leo/LeoSign.h).
   std::string reply;
+  std::string nonce;
   int status = 0;
   bool complete = false;
+  bool impostor = false;
   for (const std::string& server : servers) {
     if (server.empty()) continue;
+    char challenge[33];
+    for (int i = 0; i < 4; ++i) snprintf(challenge + 8 * i, 9, "%08lx", static_cast<unsigned long>(esp_random()));
+    {
+      freeink::SecureHttpClient http;
+      http.setInsecure();
+      http.setTimeout(HTTP_TIMEOUT_MS);
+      if (!http.begin(server + "/reader/sync?c=" + challenge)) continue;
+      status = http.sendRequest("GET", std::string());
+      const std::string hello = status == 200 ? http.getString() : std::string();
+      http.end();
+      if (status <= 0) continue;  // silence: try the next address
+      if (status != 200) break;   // an old Leo, or something else: report the status
+      if (!leo::checkHello(config.token, challenge, hello, nonce)) {
+        // Something answered that does not hold the token: nothing is sent to it.
+        LOG_ERR("LEO", "Sync: %s did not prove it is Leo", server.c_str());
+        impostor = true;
+        status = 0;
+        continue;
+      }
+    }
     freeink::SecureHttpClient http;
     http.setInsecure();
     http.setTimeout(HTTP_TIMEOUT_MS);
     if (!http.begin(server + "/reader/sync")) continue;
-    http.addHeader("X-Leo-Token", config.token);
+    http.addHeader("X-Leo-Nonce", nonce);
+    http.addHeader("X-Leo-Sig", leo::syncSign(config.token, "up", nonce, upload));
     http.addHeader("Content-Type", "text/plain; charset=utf-8");
     status = http.sendRequest("POST", upload);
     complete = http.responseComplete();
@@ -139,8 +167,10 @@ void LeoSyncActivity::runSync() {
   upload = std::string();
 
   if (servers[0].empty() && servers[1].empty()) return fail("Leo was not found on this WiFi");
+  if (status <= 0 && impostor) return fail("Something posed as Leo; nothing was sent");
   if (status <= 0) return fail("Could not reach Leo");
   if (status == 403) return fail("Leo refused the token");
+  if (status == 404) return fail("Leo needs updating (leo update)");
   if (status != 200) {
     char reason[40];
     snprintf(reason, sizeof(reason), "Leo answered %d", status);
@@ -148,7 +178,9 @@ void LeoSyncActivity::runSync() {
   }
 
   leo::SyncReply parsed;
-  if (!complete || !leo::parseSyncReply(reply, parsed)) return fail("The reply arrived incomplete");
+  if (!complete) return fail("The reply arrived incomplete");
+  if (!leo::checkReply(config.token, nonce, reply)) return fail("The reply was not signed by Leo");
+  if (!leo::parseSyncReply(reply, parsed)) return fail("The reply arrived incomplete");
   if (!leostore::applySync(parsed, reply)) return fail("Could not save. Check the SD card.");
   reply = std::string();
 
