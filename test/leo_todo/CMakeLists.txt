@@ -1,0 +1,29 @@
+add_executable(LeoTodoTest
+  LeoTodoTest.cpp
+  LeoTrainTest.cpp
+  LeoRoutineTest.cpp
+  ${REPO_ROOT}/lib/Leo/LeoTodo.cpp
+  ${REPO_ROOT}/lib/Leo/LeoTrain.cpp
+  ${REPO_ROOT}/lib/Leo/LeoRoutine.cpp
+)
+
+target_include_directories(LeoTodoTest PRIVATE
+  ${REPO_ROOT}/lib/Leo
+)
+
+target_link_libraries(LeoTodoTest PRIVATE
+  crosspoint_test_common
+  GTest::gtest_main
+)
+
+gtest_discover_tests(LeoTodoTest)
+
+# Not a test: a small tool the server's differential test runs.
+add_executable(LeoDump
+  LeoDump.cpp
+  ${REPO_ROOT}/lib/Leo/LeoTodo.cpp
+  ${REPO_ROOT}/lib/Leo/LeoTrain.cpp
+  ${REPO_ROOT}/lib/Leo/LeoRoutine.cpp
+)
+target_include_directories(LeoDump PRIVATE ${REPO_ROOT}/lib/Leo)
+target_link_libraries(LeoDump PRIVATE crosspoint_test_common)

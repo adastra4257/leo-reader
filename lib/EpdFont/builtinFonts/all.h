@@ -1,5 +1,11 @@
 #pragma once
 
+// Leo's own screens (scripts/convert-leo-fonts.sh).
+#include <builtinFonts/leo_mono_8.h>
+#include <builtinFonts/leo_sans_10_bold.h>
+#include <builtinFonts/leo_sans_10_regular.h>
+#include <builtinFonts/leo_sans_12_bold.h>
+#include <builtinFonts/leo_sans_12_regular.h>
 #include <builtinFonts/notosans_12_bold.h>
 #include <builtinFonts/notosans_12_bolditalic.h>
 #include <builtinFonts/notosans_12_italic.h>

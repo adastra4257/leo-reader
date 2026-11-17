@@ -30,6 +30,7 @@
 #include "fontIds.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
+#include "leo/LeoSleepScreen.h"
 
 namespace {
 // Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
@@ -685,6 +686,15 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 
 void SleepActivity::onEnter() {
   Activity::onEnter();
+
+  // Leo: with open tasks, the list is the sleep screen, whatever was on
+  // screen before, drawn in normal polarity like the other fresh screens.
+  if (leosleep::draw(renderer)) {
+    display.setInverted(false);
+    renderer.displayBuffer(kSleepClean);
+    leosleep::saveFrame(renderer);
+    return;
+  }
 
   const bool renderQuickResume =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||

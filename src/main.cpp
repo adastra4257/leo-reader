@@ -45,6 +45,9 @@
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "leo/LeoFonts.h"
+#include "leo/LeoSleepScreen.h"
+#include "leo/LeoStore.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -119,6 +122,16 @@ EpdFontFamily ui10FontFamily(10, &ui10RegularFont, &ui10BoldFont);
 EpdFont ui12RegularFont(&ubuntu_12_regular);
 EpdFont ui12BoldFont(&ubuntu_12_bold);
 EpdFontFamily ui12FontFamily(12, &ui12RegularFont, &ui12BoldFont);
+
+// Leo's screens have their own typefaces (src/leo/LeoFonts.h).
+EpdFont leoMono8Font(&leo_mono_8);
+EpdFontFamily leoMono8FontFamily(8, &leoMono8Font);
+EpdFont leoSans10RegularFont(&leo_sans_10_regular);
+EpdFont leoSans10BoldFont(&leo_sans_10_bold);
+EpdFontFamily leoSans10FontFamily(10, &leoSans10RegularFont, &leoSans10BoldFont);
+EpdFont leoSans12RegularFont(&leo_sans_12_regular);
+EpdFont leoSans12BoldFont(&leo_sans_12_bold);
+EpdFontFamily leoSans12FontFamily(12, &leoSans12RegularFont, &leoSans12BoldFont);
 
 // Definitions for SilentRestart.h. RTC_NOINIT survives ESP.restart() but not power loss.
 RTC_NOINIT_ATTR uint32_t silentRebootMagic;
@@ -556,6 +569,9 @@ void setupDisplayAndFonts(bool seamless = false) {
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+  renderer.insertFont(LEO_MONO_8_FONT_ID, leoMono8FontFamily);
+  renderer.insertFont(LEO_SANS_10_FONT_ID, leoSans10FontFamily);
+  renderer.insertFont(LEO_SANS_12_FONT_ID, leoSans12FontFamily);
 
   // Discover and load SD card fonts
   sdFontSystem.begin(renderer);
@@ -664,6 +680,7 @@ void setup() {
   // Push the saved timezone's POSIX rule into the clock (migrating the legacy
   // UTC-offset setting on first boot after the update).
   timezones::applyToClock();
+  leostore::applyTimezone();
   RECENT_BOOKS.loadFromFile();
   I18N.setLanguage(static_cast<Language>(SETTINGS.language));
   KOREADER_STORE.loadFromFile();
@@ -770,7 +787,11 @@ void setup() {
       // us in a splashless-with-no-frame loop on the next boot.
       APP_STATE.showBootScreen = true;
       APP_STATE.saveToFile();
-      if (Storage.exists(SLEEP_FRAME_FILE) && loadSleepFrameBuffer()) {
+      if (leosleep::showBooting(renderer)) {
+        // "Booting..." is on the retained Leo sleep screen; Leo's first paint
+        // still cleans the panel.
+        needsWakeRefresh = true;
+      } else if (Storage.exists(SLEEP_FRAME_FILE) && loadSleepFrameBuffer()) {
         if (gpio.deviceIsX3()) {
           // begin() clears the X3 controller RAM, so restore the saved frame as
           // the baseline for the first reader paint without refreshing the panel.
@@ -783,7 +804,8 @@ void setup() {
       }
       break;
     case BootResume::Splash:
-      activityManager.goToBoot();
+      // Leo's boot screen replaces the CrossPoint splash.
+      leosleep::showBootScreen(renderer);
       break;
   }
 
@@ -811,12 +833,12 @@ void setup() {
     // target == home (or reader with no open book): land on home — don't fall
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
-    activityManager.goHome();
+    activityManager.goToLeo();
   } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
              mappedInputManager.isPressed(MappedInputManager::Button::Back) || APP_STATE.readerActivityLoadCount > 0) {
     // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
     // crashed (indicated by readerActivityLoadCount > 0)
-    activityManager.goHome(HomeMenuItem::NONE, needsWakeRefresh);
+    activityManager.goToLeo(needsWakeRefresh);
   } else {
     // Clear app state to avoid getting into a boot loop if the epub doesn't load
     const auto path = APP_STATE.openEpubPath;

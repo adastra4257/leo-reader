@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Leo</title>
+  <style>
+    :root { --paper: #fffef7; --ink: #0d0d0c; --accent: #ff1500; --muted: #73726f; --rule: #cccbc5;
+      --sans: "Helvetica Neue", Arial, sans-serif; --mono: ui-monospace, "SF Mono", Menlo, "Courier New", monospace; }
+    * { box-sizing: border-box; }
+    html { background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.4; }
+    body { margin: 0 auto; max-width: 720px; padding: 0 0 4rem; }
+    button, input { font: inherit; color: inherit; }
+    .label { font-family: var(--mono); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; }
+    .dash::before { content: ""; display: inline-block; width: 1.5rem; height: 2px; background: currentColor;
+      vertical-align: middle; margin-right: 0.6rem; }
+    header { display: flex; align-items: baseline; justify-content: space-between; padding: 1.1rem 1.25rem 0.8rem;
+      border-bottom: 2px solid var(--ink); }
+    header h1 { margin: 0; font-size: 1.35rem; font-weight: 700; letter-spacing: 0.02em; }
+    header a { color: var(--ink); }
+    main { padding: 0 1.25rem; }
+    .sec { margin: 1.6rem 0 0.4rem; }
+    .row { display: flex; align-items: center; gap: 0.8rem; padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+    .row input { appearance: none; -webkit-appearance: none; width: 1.05rem; height: 1.05rem; border: 2px solid var(--ink);
+      border-radius: 0; margin: 0; flex: none; }
+    .row input:checked { background: var(--ink); }
+    .row .text { flex: 1; min-width: 0; }
+    .row.first .text { font-weight: 700; }
+    .row.done .text { text-decoration: line-through; color: var(--muted); }
+    .row .value { flex: none; color: var(--muted); }
+    form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 1.2rem 0 0; }
+    form input[type=text] { flex: 1 1 14rem; min-width: 0; border: 0; border-bottom: 2px solid var(--ink); background: none;
+      padding: 0.5rem 0; outline: none; border-radius: 0; }
+    form input[type=date] { border: 0; border-bottom: 2px solid var(--ink); background: none; padding: 0.5rem 0;
+      font-family: var(--mono); font-size: 0.8rem; border-radius: 0; }
+    form label { display: flex; align-items: center; gap: 0.4rem; }
+    form label input { appearance: none; -webkit-appearance: none; width: 1.05rem; height: 1.05rem; border: 2px solid var(--ink); margin: 0; }
+    form label input:checked { background: var(--ink); }
+    form button { font-family: var(--mono); font-weight: 600; font-size: 0.72rem; letter-spacing: 0.06em;
+      text-transform: uppercase; border: 1px solid var(--ink); background: var(--ink); color: var(--paper);
+      padding: 0.55rem 0.9rem; border-radius: 999px; }
+    form button:disabled { opacity: 0.4; }
+    #note { min-height: 1.4rem; margin: 0.8rem 0 0; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header><h1>LEO</h1><a class="label" href="/">Reader files</a></header>
+<main>
+  <form id="addForm">
+    <input type="text" id="taskText" maxlength="160" placeholder="New task" aria-label="New task" autocomplete="off" required />
+    <input type="date" id="taskDue" aria-label="Due date" />
+    <label class="label"><input type="checkbox" id="taskPin" /> Today</label>
+    <button type="submit" id="addBtn">Add</button>
+  </form>
+  <div class="label" id="note" role="status"></div>
+  <div id="list"></div>
+</main>
+  <script>
+    var TITLES = { first: 'First move', today: 'Today', later: 'Later', done: 'Done' };
+    var noteEl = document.getElementById('note');
+    var listEl = document.getElementById('list');
+
+    function note(message) { noteEl.textContent = message || ''; }
+
+    function post(path, fields) {
+      var body = new URLSearchParams();
+      Object.keys(fields).forEach(function (key) { body.append(key, fields[key]); });
+      return fetch(path, { method: 'POST', body: body }).then(function (res) {
+        if (res.ok) return true;
+        return res.text().then(function (text) { throw new Error(text || 'The reader refused that'); });
+      });
+    }
+
+    function render(data) {
+      listEl.textContent = '';
+      if (data.status === 'unreadable') { note('The reader could not read its list. Check the SD card.'); return; }
+      if (data.status === 'readonly') note('The list is too long to change from here.');
+      var lastSection = '';
+      data.tasks.forEach(function (task) {
+        if (task.section !== lastSection) {
+          var heading = document.createElement('div');
+          heading.className = 'sec label dash';
+          heading.textContent = TITLES[task.section] || task.section;
+          listEl.appendChild(heading);
+          lastSection = task.section;
+        }
+        var row = document.createElement('label');
+        row.className = 'row' + (task.done ? ' done' : '') + (task.section === 'first' ? ' first' : '');
+        var box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = task.done;
+        box.disabled = data.status !== 'ok';
+        box.addEventListener('change', function () {
+          box.disabled = true;
+          post('/api/leo/done', { text: task.text, due: task.due, done: box.checked ? '1' : '0' })
+            .then(function () { note(''); return load(); })
+            .catch(function (err) { note(err.message); return load(); });
+        });
+        var text = document.createElement('span');
+        text.className = 'text';
+        text.textContent = task.text;
+        var due = document.createElement('span');
+        due.className = 'value label';
+        due.textContent = task.done ? '' : (task.label || (task.pinned ? 'pinned' : ''));
+        row.appendChild(box);
+        row.appendChild(text);
+        row.appendChild(due);
+        listEl.appendChild(row);
+      });
+      if (!data.tasks.length) listEl.textContent = 'Nothing on the list.';
+    }
+
+    function load() {
+      return fetch('/api/leo', { cache: 'no-store' })
+        .then(function (res) { if (!res.ok) throw new Error('The reader did not answer'); return res.json(); })
+        .then(render)
+        .catch(function (err) { note(err.message + '. Is File Transfer still open on the reader?'); });
+    }
+
+    document.getElementById('addForm').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var textEl = document.getElementById('taskText');
+      var dueEl = document.getElementById('taskDue');
+      var pinEl = document.getElementById('taskPin');
+      var button = document.getElementById('addBtn');
+      var fields = { text: textEl.value };
+      if (dueEl.value) fields.due = dueEl.value;
+      if (pinEl.checked) fields.pin = '1';
+      button.disabled = true;
+      // The field is cleared only after the reader confirms it stored the task.
+      post('/api/leo/add', fields)
+        .then(function () {
+          textEl.value = '';
+          dueEl.value = '';
+          pinEl.checked = false;
+          note('Added.');
+          return load();
+        })
+        .catch(function (err) { note('Not added: ' + err.message); })
+        .then(function () { button.disabled = false; textEl.focus(); });
+    });
+
+    // The reader has no clock source on its own hotspot, so give it this
+    // device's time first; the list then shows the right day.
+    post('/api/leo/clock', { epoch: String(Math.floor(Date.now() / 1000)) })
+      .catch(function () {})
+      .then(load);
+  </script>
+</body>
+</html>

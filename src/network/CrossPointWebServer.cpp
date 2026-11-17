@@ -47,6 +47,7 @@
 #include "html/FilesPageHtml.generated.h"
 #include "html/FontsPageHtml.generated.h"
 #include "html/HomePageHtml.generated.h"
+#include "html/LeoPageHtml.generated.h"
 #include "html/PluginsPageHtml.generated.h"
 #include "html/RunnerPageHtml.generated.h"
 #include "html/SettingsPageHtml.generated.h"
@@ -56,6 +57,7 @@
 #include "html/js/epub_optimizerJs.generated.h"
 #include "html/js/jszip_minJs.generated.h"
 #include "html/js/plugin_hostJs.generated.h"
+#include "leo/LeoWeb.h"
 #include "util/BookCacheUtils.h"
 #include "util/DictionaryRegistry.h"
 #include "util/FirmwareIdentity.h"
@@ -240,6 +242,15 @@ void CrossPointWebServer::begin() {
   });
 
   server->on("/api/status", HTTP_GET, [this] { handleStatus(); });
+
+  // Leo: the to-do page and its API (src/leo/LeoWeb.h).
+  server->on("/leo", HTTP_GET, [this] {
+    sendStaticContent(server.get(), LeoPageHtml, sizeof(LeoPageHtml), LeoPageHtmlETag, "text/html");
+  });
+  server->on("/api/leo", HTTP_GET, [this] { leoweb::handleList(*server); });
+  server->on("/api/leo/add", HTTP_POST, [this] { leoweb::handleAdd(*server); });
+  server->on("/api/leo/done", HTTP_POST, [this] { leoweb::handleDone(*server); });
+  server->on("/api/leo/clock", HTTP_POST, [this] { leoweb::handleClock(*server); });
   server->on("/api/files", HTTP_GET, [this] { handleFileListData(); });
   server->on("/download", HTTP_GET, [this] { handleDownload(); });
 

@@ -12,6 +12,7 @@
       >
     </h1>
     <nav class="nav-links desktop-nav">
+      <a href="/leo">Leo</a>
       <a href="/">Home</a>
       <a href="/files">File Manager</a>
       <a href="/settings">Settings</a>
@@ -28,6 +29,7 @@
       </svg>
     </summary>
     <nav class="nav-links mobile-links">
+      <a href="/leo">Leo</a>
       <a href="/">Home</a>
       <a href="/files">File Manager</a>
       <a href="/settings">Settings</a>
