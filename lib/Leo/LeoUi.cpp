@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "LeoArt.h"
+
 namespace leoui {
 
 namespace {
@@ -71,6 +73,29 @@ void dayMark(Canvas& canvas, const int cx, const int cy, const int d, const leo:
   }
 }
 
+// A 1-bit drawing, one fill per run of ink.
+void drawArt(Canvas& canvas, const Art& art, const int x, const int y) {
+  const int stride = (art.width + 7) / 8;
+  for (int row = 0; row < art.height; ++row) {
+    const uint8_t* bits = art.bits + row * stride;
+    for (int col = 0; col < art.width;) {
+      if (!(bits[col / 8] & (0x80 >> (col % 8)))) {
+        ++col;
+        continue;
+      }
+      const int start = col;
+      while (col < art.width && (bits[col / 8] & (0x80 >> (col % 8)))) ++col;
+      canvas.fill(x + start, y + row, col - start, 1, true);
+    }
+  }
+}
+
+// The sleeping cat sits on the first move's top edge, toward the right; its
+// last line rests on the card.
+constexpr int CAT_OVERLAP = 2;
+constexpr int CAT_INSET = 22;
+int catSpace() { return SLEEPING_CAT.height - CAT_OVERLAP; }
+
 bool isContinuation(const char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
 // The short dash that opens every label, then the label.
@@ -86,6 +111,8 @@ void checkbox(Canvas& canvas, const int x, const int y, const bool done) {
 }
 
 // The name at the left, the day at the right, a rule under both.
+constexpr int MARK_GAP = 10;
+constexpr int MARK_Y = 14;
 constexpr int BATTERY_WIDTH = 26;
 constexpr int BATTERY_HEIGHT = 14;
 
@@ -104,6 +131,8 @@ void drawMasthead(Canvas& canvas, const char* status, const int battery) {
   const int width = canvas.width();
   const int titleY = (MASTHEAD_HEIGHT - canvas.lineHeight(Font::TitleBold)) / 2 + 2;
   canvas.text(Font::TitleBold, MARGIN, titleY, "Leo");
+  // Leo's mark, the cat from its icon, beside the name.
+  drawArt(canvas, MARK, MARGIN + canvas.textWidth(Font::TitleBold, "Leo") + MARK_GAP, MARK_Y);
   const int statusY = (MASTHEAD_HEIGHT - canvas.lineHeight(Font::Small)) / 2 + 3;
   int right = width - MARGIN;
   if (battery >= 0) {
@@ -142,7 +171,7 @@ int rowTextLines(const Canvas& canvas, const Row& row, const int width, const bo
 int rowHeight(const Canvas& canvas, const Row& row, const int width, const bool selected) {
   int height = row.section ? SECTION_HEIGHT : 0;
   if (row.kind == RowKind::Habit) return height + ROW_PAD + canvas.lineHeight(Font::Body) + ROW_PAD;
-  if (row.kind == RowKind::Card) return height + cardHeight(canvas, row, width) + 10;
+  if (row.kind == RowKind::Card) return height + catSpace() + cardHeight(canvas, row, width) + 10;
   if (row.kind == RowKind::Segments) return height + SEGMENT_HEIGHT + 2 * ROW_PAD;
   height += ROW_PAD + rowTextLines(canvas, row, width, selected) * canvas.lineHeight(Font::Body) + ROW_PAD;
   if (row.detail) height += canvas.lineHeight(Font::Small);
@@ -366,6 +395,8 @@ RowsResult drawRows(Canvas& canvas, const Area& area, const Row* rows, const int
       y += SECTION_HEIGHT;
     }
     if (row.kind == RowKind::Card) {
+      drawArt(canvas, SLEEPING_CAT, area.right() - MARGIN - CAT_INSET - SLEEPING_CAT.width, y);
+      y += catSpace();
       drawCard(canvas, row, area.x + MARGIN, y, inner, i == selected);
       y += cardHeight(canvas, row, inner) + 10;
     } else if (row.kind == RowKind::Segments) {

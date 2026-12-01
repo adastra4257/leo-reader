@@ -17,6 +17,8 @@
 //   routine.txt      the week's routine and today's ticks
 //   routine-log.txt  ticks from earlier days the server has not heard of yet
 //   ui.txt           how the reader looks ("dark=1")
+//   last-server.txt  the address Leo last answered at, tried when the
+//                    search finds nothing
 //   train.txt        the training program, from the last sync
 //   train-state.txt  the session in progress
 //   train-log.txt    finished sessions the server has not heard of yet
@@ -36,6 +38,7 @@ constexpr const char* NOTE_PATH = "/leo/note.txt";
 constexpr const char* ROUTINE_PATH = "/leo/routine.txt";
 constexpr const char* ROUTINE_LOG_PATH = "/leo/routine-log.txt";
 constexpr const char* UI_PATH = "/leo/ui.txt";
+constexpr const char* LAST_SERVER_PATH = "/leo/last-server.txt";
 constexpr const char* TRAIN_PATH = "/leo/train.txt";
 constexpr const char* TRAIN_STATE_PATH = "/leo/train-state.txt";
 constexpr const char* TRAIN_LOG_PATH = "/leo/train-log.txt";
@@ -52,6 +55,10 @@ struct Config {
 
 // Reads /leo/config.txt. Missing file or keys give empty values.
 Config loadConfig();
+
+// The address Leo last answered at ("http://172.16.31.120:8377"), or empty.
+std::string lastServer();
+void rememberServer(const std::string& server);
 
 enum class Status : uint8_t {
   Ok,

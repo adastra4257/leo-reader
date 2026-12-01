@@ -508,23 +508,25 @@ TEST_F(LeoStoreTest, ASessionCanBePausedFinishedAndUploaded) {
   EXPECT_EQ(program.sessions[0].exercises[0].load, "93 lb");
 }
 
-TEST_F(LeoStoreTest, ASessionLeftPartDoneIsClosedTheNextDay) {
+TEST_F(LeoStoreTest, ASessionLeftPartDoneStaysOpenOnALaterDay) {
   file(leostore::TRAIN_PATH) = PROGRAM_BLOCK;
   file(leostore::TRAIN_STATE_PATH) = "session 0\nday 2026-11-13\nx \no \n";
   leo::Program program;
   leo::Progress progress;
   ASSERT_TRUE(leostore::openTraining(program, progress));
-  EXPECT_EQ(program.next, 1);
-  EXPECT_EQ(progress.session, 1);
-  EXPECT_EQ(progress.doneCount(), 0);
-  EXPECT_EQ(file(leostore::TRAIN_LOG_PATH), "2026-11-13 | Upper A | Chest press=88 lb\n");
+  EXPECT_EQ(program.next, 0);
+  EXPECT_EQ(progress.session, 0);
+  EXPECT_EQ(progress.doneCount(), 1);
+  EXPECT_FALSE(has(leostore::TRAIN_LOG_PATH));  // nothing recorded until "Finish session"
+  EXPECT_TRUE(has(leostore::TRAIN_STATE_PATH));
 
-  // Nothing done on the earlier day: it was never started, so nothing is recorded.
-  g_card.files.erase(leostore::TRAIN_LOG_PATH);
+  // Nothing done on the earlier day: it was never started, so it starts afresh.
   file(leostore::TRAIN_STATE_PATH) = "session 0\nday 2026-11-13\no \no \n";
   ASSERT_TRUE(leostore::openTraining(program, progress));
   EXPECT_EQ(program.next, 0);
+  EXPECT_EQ(progress.doneCount(), 0);
   EXPECT_FALSE(has(leostore::TRAIN_LOG_PATH));
+  EXPECT_FALSE(has(leostore::TRAIN_STATE_PATH));
 }
 
 TEST_F(LeoStoreTest, AnOlderServerLeavesTrainingAlone) {

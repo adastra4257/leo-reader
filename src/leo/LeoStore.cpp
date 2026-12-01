@@ -106,6 +106,19 @@ bool setDarkMode(const bool dark) {
   return writeWhole(UI_PATH, dark ? "dark=1\n" : "dark=0\n");
 }
 
+std::string lastServer() {
+  std::string text;
+  if (!Storage.ready() || !readWhole(LAST_SERVER_PATH, 128, text)) return std::string();
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) text.pop_back();
+  return text.rfind("http://", 0) == 0 || text.rfind("https://", 0) == 0 ? text : std::string();
+}
+
+void rememberServer(const std::string& server) {
+  if (server.empty() || server == lastServer() || !Storage.ready()) return;
+  Storage.ensureDirectoryExists(DIR);
+  writeWhole(LAST_SERVER_PATH, server + "\n");
+}
+
 leo::Day today() {
   const int64_t now = trustedtime::trustedNow();
   if (now == 0) return leo::NO_DATE;
@@ -388,17 +401,12 @@ bool openTraining(leo::Program& program, leo::Progress& progress) {
   const leo::Session& session = program.sessions[program.next];
   const bool resumed = leo::parseProgress(state, program.next, session.exercises.size(), progress);
   const leo::Day now = today();
-  if (resumed && progress.day != leo::NO_DATE && now != leo::NO_DATE && progress.day != now) {
-    // Left over from an earlier day. What was done counts as that day's
-    // session; nothing done means it simply was not started.
-    if (progress.doneCount() > 0 && finishSession(session, progress)) {
-      program.next = (program.next + 1) % sessions;
-      program.week += 1;
-      program.days.push_back(progress.day);
-    } else {
-      Storage.remove(TRAIN_STATE_PATH);
-    }
-    leo::parseProgress("", program.next, program.sessions[program.next].exercises.size(), progress);
+  if (resumed && progress.day != leo::NO_DATE && now != leo::NO_DATE && progress.day != now &&
+      progress.doneCount() == 0) {
+    // Opened on an earlier day with nothing done: it was never really started.
+    // A session with something done stays open until "Finish session".
+    Storage.remove(TRAIN_STATE_PATH);
+    leo::parseProgress("", program.next, session.exercises.size(), progress);
   }
   return true;
 }

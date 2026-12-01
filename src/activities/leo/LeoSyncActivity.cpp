@@ -25,11 +25,14 @@
 #include "leo/LeoStore.h"
 
 namespace {
-constexpr uint32_t HTTP_TIMEOUT_MS = 15000;
+// Leo answers the challenge at once; the upload waits on its database.
+constexpr uint32_t HELLO_TIMEOUT_MS = 8000;
+constexpr uint32_t SYNC_TIMEOUT_MS = 20000;
 // Leo's service answers "leo?" datagrams on this port with "leo! <http port>".
 constexpr uint16_t DISCOVERY_PORT = 8377;
-constexpr int DISCOVERY_ROUNDS = 4;
-constexpr uint32_t DISCOVERY_WAIT_MS = 700;
+// A Raspberry Pi with WiFi power saving can take seconds to hear a broadcast.
+constexpr int DISCOVERY_ROUNDS = 6;
+constexpr uint32_t DISCOVERY_WAIT_MS = 800;
 
 // Finds Leo's service on the network the reader is on right now, so no
 // address has to be configured and none goes stale when the network changes.
@@ -65,6 +68,55 @@ std::string discoverServer() {
   }
   udp.stop();
   return found;
+}
+
+// One handshake and upload with one address.
+struct Exchange {
+  int status = 0;         // HTTP status; 0 or less is silence or a dropped connection
+  bool reached = false;   // Leo answered the challenge
+  bool impostor = false;  // something answered that does not hold the token
+  bool complete = false;
+  std::string nonce;
+  std::string reply;
+};
+
+Exchange exchange(const std::string& server, const std::string& token, const std::string& upload) {
+  Exchange result;
+  char challenge[33];
+  for (int i = 0; i < 4; ++i) snprintf(challenge + 8 * i, 9, "%08lx", static_cast<unsigned long>(esp_random()));
+  {
+    freeink::SecureHttpClient http;
+    http.setInsecure();
+    http.setTimeout(HELLO_TIMEOUT_MS);
+    if (!http.begin(server + "/reader/sync?c=" + challenge)) return result;
+    result.status = http.sendRequest("GET", std::string());
+    const std::string hello = result.status == 200 ? http.getString() : std::string();
+    http.end();
+    if (result.status != 200) return result;  // silence, or an old Leo: the caller decides
+    if (!leo::checkHello(token, challenge, hello, result.nonce)) {
+      // Something answered that does not hold the token: nothing is sent to it.
+      LOG_ERR("LEO", "Sync: %s did not prove it is Leo", server.c_str());
+      result.impostor = true;
+      result.status = 0;
+      return result;
+    }
+  }
+  result.reached = true;
+  freeink::SecureHttpClient http;
+  http.setInsecure();
+  http.setTimeout(SYNC_TIMEOUT_MS);
+  if (!http.begin(server + "/reader/sync")) {
+    result.status = 0;
+    return result;
+  }
+  http.addHeader("X-Leo-Nonce", result.nonce);
+  http.addHeader("X-Leo-Sig", leo::syncSign(token, "up", result.nonce, upload));
+  http.addHeader("Content-Type", "text/plain; charset=utf-8");
+  result.status = http.sendRequest("POST", upload);
+  result.complete = http.responseComplete();
+  if (result.status == 200) result.reply = http.getString();
+  http.end();
+  return result;
 }
 }  // namespace
 
@@ -114,59 +166,49 @@ void LeoSyncActivity::runSync() {
   std::string upload;
   if (!leostore::readForUpload(upload)) return fail("The list could not be read");
 
-  // Leo is looked for on this network first; an address written in config.txt
-  // is the fallback, for networks that do not pass the search along.
-  std::string servers[2] = {discoverServer(), config.server};
-  if (servers[0] == servers[1]) servers[1].clear();
-  LOG_INF("LEO", "Sync: found '%s', configured '%s'", servers[0].c_str(), config.server.c_str());
+  // Leo is looked for on this network first; then the address it last
+  // answered at, for a network that loses the search; then an address
+  // written in config.txt.
+  std::string servers[3] = {discoverServer(), leostore::lastServer(), config.server};
+  for (int i = 1; i < 3; ++i) {
+    for (int j = 0; j < i; ++j) {
+      if (servers[i] == servers[j]) servers[i].clear();
+    }
+  }
+  LOG_INF("LEO", "Sync: found '%s', last '%s', configured '%s'", servers[0].c_str(), servers[1].c_str(),
+          config.server.c_str());
 
   // The token never leaves the reader. Leo first proves it holds the token by
   // answering a random challenge; only then is the list sent, signed, and Leo's
   // reply is accepted only with Leo's signature (lib/Leo/LeoSign.h).
-  std::string reply;
-  std::string nonce;
-  int status = 0;
-  bool complete = false;
+  Exchange result;
   bool impostor = false;
+  bool anyServer = false;
   for (const std::string& server : servers) {
     if (server.empty()) continue;
-    char challenge[33];
-    for (int i = 0; i < 4; ++i) snprintf(challenge + 8 * i, 9, "%08lx", static_cast<unsigned long>(esp_random()));
-    {
-      freeink::SecureHttpClient http;
-      http.setInsecure();
-      http.setTimeout(HTTP_TIMEOUT_MS);
-      if (!http.begin(server + "/reader/sync?c=" + challenge)) continue;
-      status = http.sendRequest("GET", std::string());
-      const std::string hello = status == 200 ? http.getString() : std::string();
-      http.end();
-      if (status <= 0) continue;  // silence: try the next address
-      if (status != 200) break;   // an old Leo, or something else: report the status
-      if (!leo::checkHello(config.token, challenge, hello, nonce)) {
-        // Something answered that does not hold the token: nothing is sent to it.
-        LOG_ERR("LEO", "Sync: %s did not prove it is Leo", server.c_str());
-        impostor = true;
-        status = 0;
-        continue;
-      }
+    anyServer = true;
+    result = exchange(server, config.token, upload);
+    if (result.status <= 0 && result.reached) {
+      // Leo answered and then the connection dropped: once more, from a new
+      // challenge. Sending the same changes twice is harmless on Leo's side.
+      LOG_ERR("LEO", "Sync: %s dropped the upload; trying again", server.c_str());
+      delay(500);
+      result = exchange(server, config.token, upload);
     }
-    freeink::SecureHttpClient http;
-    http.setInsecure();
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    if (!http.begin(server + "/reader/sync")) continue;
-    http.addHeader("X-Leo-Nonce", nonce);
-    http.addHeader("X-Leo-Sig", leo::syncSign(config.token, "up", nonce, upload));
-    http.addHeader("Content-Type", "text/plain; charset=utf-8");
-    status = http.sendRequest("POST", upload);
-    complete = http.responseComplete();
-    if (status == 200) reply = http.getString();
-    http.end();
+    impostor = impostor || result.impostor;
     // Any answer from a server settles it; only silence moves on to the next.
-    if (status > 0) break;
+    if (result.status > 0) {
+      if (result.status == 200 && server != config.server) leostore::rememberServer(server);
+      break;
+    }
   }
   upload = std::string();
+  const int status = result.status;
+  const bool complete = result.complete;
+  const std::string& nonce = result.nonce;
+  std::string& reply = result.reply;
 
-  if (servers[0].empty() && servers[1].empty()) return fail("Leo was not found on this WiFi");
+  if (!anyServer) return fail("Leo was not found on this WiFi");
   if (status <= 0 && impostor) return fail("Something posed as Leo; nothing was sent");
   if (status <= 0) return fail("Could not reach Leo");
   if (status == 403) return fail("Leo refused the token");

@@ -66,8 +66,9 @@ reps and the load last used, and a bar of segments that fills as you go.
 - "Finish session" records it and moves to the next session. One exercise is
   enough; a short session counts.
 - A missed day skips nothing: the next session is always the next in line.
-- A session left part-done is recorded for the day it was started when the
-  reader is next opened on a later day.
+- A session left part-done stays open, across days, until "Finish session".
+  It is recorded for the day it was started. (`leo train undo` on Leo's
+  machine takes back the last recorded session.)
 - Everything is kept on the card and sent to Leo at the next sync, which also
   brings back the program with the loads updated.
 
