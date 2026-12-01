@@ -90,12 +90,6 @@ void drawArt(Canvas& canvas, const Art& art, const int x, const int y) {
   }
 }
 
-// The sleeping cat sits on the first move's top edge, toward the right; its
-// last line rests on the card.
-constexpr int CAT_OVERLAP = 2;
-constexpr int CAT_INSET = 22;
-int catSpace() { return SLEEPING_CAT.height - CAT_OVERLAP; }
-
 bool isContinuation(const char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
 // The short dash that opens every label, then the label.
@@ -171,7 +165,7 @@ int rowTextLines(const Canvas& canvas, const Row& row, const int width, const bo
 int rowHeight(const Canvas& canvas, const Row& row, const int width, const bool selected) {
   int height = row.section ? SECTION_HEIGHT : 0;
   if (row.kind == RowKind::Habit) return height + ROW_PAD + canvas.lineHeight(Font::Body) + ROW_PAD;
-  if (row.kind == RowKind::Card) return height + catSpace() + cardHeight(canvas, row, width) + 10;
+  if (row.kind == RowKind::Card) return height + cardHeight(canvas, row, width) + 10;
   if (row.kind == RowKind::Segments) return height + SEGMENT_HEIGHT + 2 * ROW_PAD;
   height += ROW_PAD + rowTextLines(canvas, row, width, selected) * canvas.lineHeight(Font::Body) + ROW_PAD;
   if (row.detail) height += canvas.lineHeight(Font::Small);
@@ -395,8 +389,6 @@ RowsResult drawRows(Canvas& canvas, const Area& area, const Row* rows, const int
       y += SECTION_HEIGHT;
     }
     if (row.kind == RowKind::Card) {
-      drawArt(canvas, SLEEPING_CAT, area.right() - MARGIN - CAT_INSET - SLEEPING_CAT.width, y);
-      y += catSpace();
       drawCard(canvas, row, area.x + MARGIN, y, inner, i == selected);
       y += cardHeight(canvas, row, inner) + 10;
     } else if (row.kind == RowKind::Segments) {
