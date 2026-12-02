@@ -167,6 +167,22 @@ Your list stays on the SD card either way.
 Do not use Settings > Check for updates on this build: it installs stock
 CrossPoint, which has no Leo screen.
 
+## Versions
+
+The firmware's version is CrossPoint's, with Leo's release number after it
+(`2.0.0-leo.18`). Each Leo release raises that number by one; the history,
+newest first (earlier builds were not numbered in their commits):
+
+| Release | Date | What changed |
+| --- | --- | --- |
+| leo.18 | 2026-12-02 | Syncs only with the Leo app, over Bluetooth: the Wi-Fi "Sync with Leo" and "Set the clock" rows are gone (breaking for Wi-Fi sync) |
+| leo.17 | 2026-12-02 | One Bluetooth layout on the pairing and sync screens, with a `MODE` characteristic; fuller link logging. First end-to-end Bluetooth sync |
+| leo.16 | 2026-12-02 | Pairing counts as done only once the key was read; advertising stops when the screen ends |
+| leo.15 | 2026-12-01 | Bluetooth peripheral and broadcaster roles: "Pair with phone" and "Sync with phone" |
+| leo.14 | 2026-12-01 | No sleeping cat on the first move; the header mark stays |
+| leo.13 | 2026-12-01 | Steadier sync, cat drawings, training sessions left open across days |
+| leo.12 | 2026-11-17 | Signed sync with Leo |
+
 ## Code
 
 | Path | Purpose |
