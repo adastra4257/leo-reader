@@ -3,10 +3,12 @@ add_executable(LeoTodoTest
   LeoTrainTest.cpp
   LeoRoutineTest.cpp
   LeoSignTest.cpp
+  LeoLinkTest.cpp
   ${REPO_ROOT}/lib/Leo/LeoTodo.cpp
   ${REPO_ROOT}/lib/Leo/LeoTrain.cpp
   ${REPO_ROOT}/lib/Leo/LeoRoutine.cpp
   ${REPO_ROOT}/lib/Leo/LeoSign.cpp
+  ${REPO_ROOT}/lib/Leo/LeoLink.cpp
 )
 
 target_include_directories(LeoTodoTest PRIVATE

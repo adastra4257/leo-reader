@@ -45,6 +45,8 @@ class LeoActivity final : public Activity {
     RoutineItem,
     Exercise,
     FinishSession,
+    PhoneSync,      // over Bluetooth, with the Leo app
+    PhonePair,
     Sync,
     Phone,
     Appearance,

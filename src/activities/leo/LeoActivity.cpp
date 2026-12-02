@@ -11,6 +11,7 @@
 #include <cstdio>
 
 #include "LeoClockActivity.h"
+#include "LeoPhoneActivity.h"
 #include "LeoSyncActivity.h"
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
@@ -282,6 +283,21 @@ void LeoActivity::buildTrain() {
 }
 
 void LeoActivity::buildSystem() {
+  Item phoneSync;
+  phoneSync.what = What::PhoneSync;
+  phoneSync.kind = leoui::RowKind::Action;
+  phoneSync.section = "Phone";
+  phoneSync.text = "Sync with phone";
+  phoneSync.detail = "Over Bluetooth, with the Leo app";
+  items.push_back(std::move(phoneSync));
+
+  Item phonePair;
+  phonePair.what = What::PhonePair;
+  phonePair.kind = leoui::RowKind::Action;
+  phonePair.text = "Pair with phone";
+  phonePair.detail = "Once, so the app may sync with this reader";
+  items.push_back(std::move(phonePair));
+
   Item sync;
   sync.what = What::Sync;
   sync.kind = leoui::RowKind::Action;
@@ -513,6 +529,15 @@ void LeoActivity::activate() {
     case What::FinishSession:
       finishSession();
       break;
+    case What::PhoneSync:
+    case What::PhonePair: {
+      // Ends by restarting the reader, like the WiFi sync.
+      const auto mode = items[current].what == What::PhoneSync ? leoble::Mode::Sync : leoble::Mode::Pair;
+      if (auto activity = makeUniqueNoThrow<LeoPhoneActivity>(renderer, mappedInput, mode)) {
+        startActivityForResult(std::move(activity), nullptr);
+      }
+      break;
+    }
     case What::Sync:
       // Either screen ends by restarting the reader, which reloads everything.
       if (hasServer) {

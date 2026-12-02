@@ -106,6 +106,32 @@ bool setDarkMode(const bool dark) {
   return writeWhole(UI_PATH, dark ? "dark=1\n" : "dark=0\n");
 }
 
+bool saveToken(const std::string& token) {
+  if (!Storage.ready() || token.empty()) return false;
+  std::string text;
+  readWhole(CONFIG_PATH, 2048, text);
+  std::string out;
+  bool replaced = false;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t eol = text.find('\n', pos);
+    if (eol == std::string::npos) eol = text.size();
+    std::string line = text.substr(pos, eol - pos);
+    size_t start = 0;
+    while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) ++start;
+    if (line.compare(start, 6, "token=") == 0) {
+      if (!replaced) out += "token=" + token + "\n";
+      replaced = true;
+    } else if (!line.empty()) {
+      out += line + "\n";
+    }
+    pos = eol + 1;
+  }
+  if (!replaced) out += "token=" + token + "\n";
+  Storage.ensureDirectoryExists(DIR);
+  return writeWhole(CONFIG_PATH, out);
+}
+
 std::string lastServer() {
   std::string text;
   if (!Storage.ready() || !readWhole(LAST_SERVER_PATH, 128, text)) return std::string();

@@ -56,6 +56,10 @@ struct Config {
 // Reads /leo/config.txt. Missing file or keys give empty values.
 Config loadConfig();
 
+// Writes `token` into /leo/config.txt, keeping its other lines. Used when a
+// phone is paired with a reader that has no token yet.
+bool saveToken(const std::string& token);
+
 // The address Leo last answered at ("http://172.16.31.120:8377"), or empty.
 std::string lastServer();
 void rememberServer(const std::string& server);
