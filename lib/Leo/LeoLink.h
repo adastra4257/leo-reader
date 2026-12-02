@@ -29,6 +29,9 @@ constexpr const char* TO_PHONE_UUID = "6c656f01-4c65-6f20-8e8c-2a7b1d0c4257";   
 constexpr const char* TO_READER_UUID = "6c656f02-4c65-6f20-8e8c-2a7b1d0c4257";  // write, encrypted
 constexpr const char* KEY_UUID = "6c656f03-4c65-6f20-8e8c-2a7b1d0c4257";        // read, encrypted and authenticated
 constexpr const char* MODE_UUID = "6c656f04-4c65-6f20-8e8c-2a7b1d0c4257";       // read: "pair" or "sync"
+// iOS keeps a paired device's layout per service and offers apps no way to
+// clear it: never change the characteristics below without changing all the
+// identifiers too (and Link.swift with them).
 // The service offers the same characteristics, in the same order, on both
 // screens: iOS keeps a paired device's layout and may not look again, so a
 // layout that changed between pairing and syncing would mislead it. The key
