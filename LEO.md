@@ -22,7 +22,7 @@ Five tabs, shown in a strip under the masthead:
 | List | everything, in Today / Later / Done, and "Add a task" |
 | Routine | today's routine by part of the day (Morning, Night, ...), set per day of the week |
 | Train | the next session in the training rotation |
-| System | Sync with Leo, Add from phone, Appearance (light or dark), Books (CrossPoint), versions |
+| System | Sync with phone, Pair with phone, Add from phone, Appearance (light or dark), Books (CrossPoint), versions |
 
 | Button | Does |
 | --- | --- |
@@ -81,7 +81,11 @@ machine prints it):
 
     token=...
 
-The System tab then offers **Sync with Leo**. It joins your saved WiFi, finds
+(Since leo.18 the System tab no longer offers this: the reader syncs only with
+the Leo app, over Bluetooth, from **Sync with phone**. The Wi-Fi code below is
+kept in the tree, unused.)
+
+The System tab then offered **Sync with Leo**. It joins your saved WiFi, finds
 Leo's machine on that network by itself, trades the list, routine and training
 with it, sets the clock from Leo's, and restarts. No address is configured, so
 it keeps working when the network changes or Leo moves to another machine. (A
@@ -147,8 +151,7 @@ write fails the list on the card is left as it was and the screen says so.
 The X3 and X4 keep time through sleep but lose it when fully powered off. Until
 the clock is set the title reads `clock not set`, dates show as plain `11-18`,
 and only pinned tasks are in Today; the list itself works the same. The clock is
-set by a sync with Leo, by opening the phone page, or by *Set the clock* on a
-WiFi network with internet.
+set by a sync with the phone, or by opening the phone page.
 
 ## Installing and going back
 

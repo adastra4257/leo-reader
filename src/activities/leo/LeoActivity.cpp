@@ -10,9 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 
-#include "LeoClockActivity.h"
 #include "LeoPhoneActivity.h"
-#include "LeoSyncActivity.h"
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
@@ -56,7 +54,6 @@ void LeoActivity::reload() {
   std::vector<Task> loaded;
   uint32_t loadedRev = 0;
   const leostore::Status loadedStatus = leostore::open(loaded, loadedRev);
-  const bool server = leostore::loadConfig().hasServer();
   std::string loadedNote = leostore::readNote();
   leo::Program loadedProgram;
   leo::Progress loadedProgress;
@@ -75,7 +72,6 @@ void LeoActivity::reload() {
     tasks = std::move(loaded);
     status = loadedStatus;
     rev = loadedRev;
-    hasServer = server;
     note = std::move(loadedNote);
     program = std::move(loadedProgram);
     progress = std::move(loadedProgress);
@@ -297,19 +293,6 @@ void LeoActivity::buildSystem() {
   phonePair.text = "Pair with phone";
   phonePair.detail = "Once, so the app may sync with this reader";
   items.push_back(std::move(phonePair));
-
-  Item sync;
-  sync.what = What::Sync;
-  sync.kind = leoui::RowKind::Action;
-  sync.section = "Leo";
-  if (hasServer) {
-    sync.text = "Sync with Leo";
-    sync.detail = "Trade the list, routine and training over WiFi";
-  } else {
-    sync.text = "Set the clock";
-    sync.detail = "No token in /leo/config.txt yet";
-  }
-  items.push_back(std::move(sync));
 
   Item phone;
   phone.what = What::Phone;
@@ -538,16 +521,6 @@ void LeoActivity::activate() {
       }
       break;
     }
-    case What::Sync:
-      // Either screen ends by restarting the reader, which reloads everything.
-      if (hasServer) {
-        if (auto activity = makeUniqueNoThrow<LeoSyncActivity>(renderer, mappedInput)) {
-          startActivityForResult(std::move(activity), nullptr);
-        }
-      } else if (auto activity = makeUniqueNoThrow<LeoClockActivity>(renderer, mappedInput)) {
-        startActivityForResult(std::move(activity), nullptr);
-      }
-      break;
     case What::Phone:
       // File Transfer serves the Leo page at /leo. Leaving it restarts the
       // reader, which comes back up on this screen.
@@ -848,7 +821,7 @@ void LeoActivity::render(RenderLock&&) {
   } else if (tab == Tab::Routine) {
     if (rows.empty()) {
       leoui::drawEmpty(canvas, area, "No routine yet",
-                       hasRoutine ? "Nothing is set for today." : "Sync with Leo to load your routine.");
+                       hasRoutine ? "Nothing is set for today." : "Sync with phone to load your routine.");
       showRows = false;
     } else {
       area = leoui::drawHeading(canvas, area, heading.c_str(), headingLabel.c_str(),
@@ -857,8 +830,7 @@ void LeoActivity::render(RenderLock&&) {
   } else if (tab == Tab::Train) {
     if (!hasProgram) {
       leoui::drawEmpty(canvas, area, "No routine yet",
-                       hasServer ? "Sync with Leo to load your training plan."
-                                 : "Connect the reader to Leo to load your training plan.");
+                       "Sync with phone to load your training plan.");
       showRows = false;
     } else {
       area = leoui::drawHeading(canvas, area, heading.c_str(), headingLabel.c_str(),

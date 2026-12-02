@@ -47,7 +47,6 @@ class LeoActivity final : public Activity {
     FinishSession,
     PhoneSync,      // over Bluetooth, with the Leo app
     PhonePair,
-    Sync,
     Phone,
     Appearance,
     Books,
@@ -113,7 +112,6 @@ class LeoActivity final : public Activity {
   leostore::Status status = leostore::Status::Ok;
   leo::Day today = leo::NO_DATE;
   uint32_t rev = 0;
-  bool hasServer = false;
   std::string note;
   leo::Program program;
   leo::Progress progress;
