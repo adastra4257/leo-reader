@@ -76,6 +76,22 @@ int main(int argc, char** argv) {
   }
   {
     BitmapCanvas canvas(WIDTH, HEIGHT, FONTS);
+    Frame frame{Tab::Today, "Wed Nov 18", FOOTER, 72};
+    frame.shown[static_cast<int>(Tab::Train)] = false;  // Gym turned off in the app
+    Area area = drawFrame(canvas, frame);
+    area = drawNote(canvas, area, "Leo", NOTE, 3);
+    const Row rows[] = {
+        {RowKind::Card, "MATH 2010 HW Section 5.1: Eigenvalues and Eigenvectors", nullptr, "Due today", nullptr, false},
+        {RowKind::Task, "MATH 2010 HW Section 5.2: The Characteristic Equation", nullptr, "today", "Today", false},
+        {RowKind::Task, "MATH 2010 Midterm Exam 2", nullptr, "Wed 2d", nullptr, false},
+        {RowKind::Task, "Cut nails", nullptr, "pinned", nullptr, false},
+    };
+    drawRows(canvas, area, rows, 4, 1, 0);
+    footer(canvas, "Today", "Done", "< Tab", "Tab >");
+    save(canvas, folder, "today-no-gym");
+  }
+  {
+    BitmapCanvas canvas(WIDTH, HEIGHT, FONTS);
     Area area = drawFrame(canvas, Frame{Tab::Routine, "Wed Nov 18", FOOTER});
     static const leo::DayMark WEEK[7] = {leo::DayMark::Met,   leo::DayMark::Open,   leo::DayMark::Met,
                                          leo::DayMark::Today, leo::DayMark::Future, leo::DayMark::Future,
@@ -118,14 +134,14 @@ int main(int argc, char** argv) {
     BitmapCanvas canvas(WIDTH, HEIGHT, FONTS);
     const Area area = drawFrame(canvas, Frame{Tab::System, "Wed Nov 18", FOOTER});
     const Row rows[] = {
-        {RowKind::Action, "Sync with Leo", "Trade the list, routine and training over WiFi", nullptr, "Leo", false},
-        {RowKind::Action, "Add from phone", "Open the reader's own page, away from Leo", nullptr, nullptr, false},
+        {RowKind::Action, "Sync with phone", "Over Bluetooth, with the Leo app", nullptr, "Phone", false},
+        {RowKind::Action, "Pair with phone", "Once, so the app may sync with this reader", nullptr, nullptr, false},
         {RowKind::Action, "Appearance", nullptr, "Light", "Reader", false},
         {RowKind::Action, "Books", "The CrossPoint reader", nullptr, nullptr, false},
         {RowKind::Action, "List revision", nullptr, "43", "About", false},
-        {RowKind::Action, "Firmware", nullptr, "2.0.0-leo.7", nullptr, false},
+        {RowKind::Action, "Firmware", nullptr, "2.0.0-leo.19", nullptr, false},
     };
-    drawRows(canvas, area, rows, 6, 2, 0);
+    drawRows(canvas, area, rows, 6, 0, 0);
     footer(canvas, "Today", "Open", "< Tab", "Tab >");
     save(canvas, folder, "system");
   }

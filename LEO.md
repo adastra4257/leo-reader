@@ -19,10 +19,14 @@ Five tabs, shown in a strip under the masthead:
 | Tab | What it shows |
 | --- | --- |
 | Today | Leo's note, the first move as a black card, a way into the routine part that fits the hour, and what else is due now |
-| List | everything, in Today / Later / Done, and "Add a task" |
+| To-do | everything, in Today / Later / Done, and "Add a task" |
 | Routine | today's routine by part of the day (Morning, Night, ...), set per day of the week |
-| Train | the next session in the training rotation |
-| System | Sync with phone, Pair with phone, Add from phone, Appearance (light or dark), Books (CrossPoint), versions |
+| Gym | the next session in the training rotation |
+| System | Sync with phone, Pair with phone, Appearance (light or dark), Books (CrossPoint), versions |
+
+The tabs are named as the Leo app names them (since leo.19). Routine and Gym
+show only when the phone has sent one: the app sends nothing for a part the
+person turned off, and the tab goes away at the next sync.
 
 | Button | Does |
 | --- | --- |
@@ -110,7 +114,7 @@ Each of these works on its own:
 
 1. **On the reader**: *Add a task* opens the keyboard. End the text with
    `@fri`, `@11-20` or `@2026-11-20` for a due date, and `!` to put it in Today.
-2. **From a phone**: *Add from phone* opens File Transfer. Choose the hotspot,
+2. **From a phone's browser** (until leo.18; since leo.19 the row is gone and the Leo app does this): *Add from phone* opened File Transfer. Choose the hotspot,
    join the reader's WiFi on the phone, and open `http://192.168.4.1/leo`. The
    page also gives the reader the phone's time, which is how it knows the date.
 3. **From Leo**: text Leo, or `leo add "Calc II Test 4" --due 11-23` on its
@@ -175,6 +179,7 @@ newest first (earlier builds were not numbered in their commits):
 
 | Release | Date | What changed |
 | --- | --- | --- |
+| leo.19 | 2026-12-05 | Tabs named as in the app (To-do, Gym); Routine and Gym hidden when the app has them off; "Add from phone" (the Wi-Fi page) left out of System, its code kept |
 | leo.18 | 2026-12-02 | Syncs only with the Leo app, over Bluetooth: the Wi-Fi "Sync with Leo" and "Set the clock" rows are gone (breaking for Wi-Fi sync) |
 | leo.17 | 2026-12-02 | One Bluetooth layout on the pairing and sync screens, with a `MODE` characteristic; fuller link logging. First end-to-end Bluetooth sync |
 | leo.16 | 2026-12-02 | Pairing counts as done only once the key was read; advertising stops when the screen ends |

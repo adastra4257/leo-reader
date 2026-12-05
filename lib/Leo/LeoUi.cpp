@@ -31,7 +31,7 @@ constexpr int SEGMENT_HEIGHT = 32;
 constexpr int SEGMENT_GAP = 8;
 constexpr int SEGMENT_PAD = 14;
 
-const char* const TAB_NAMES[] = {"Today", "List", "Routine", "Train", "System"};
+const char* const TAB_NAMES[] = {"Today", "To-do", "Routine", "Gym", "System"};  // as the app names them
 const char* const DAY_INITIALS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 constexpr int STATUS_STRIP = 56;
 constexpr int STATUS_PILL_HEIGHT = 30;
@@ -328,15 +328,18 @@ Area drawFrame(Canvas& canvas, const Frame& frame) {
   const int tabs = static_cast<int>(Tab::Count);
   int total = 0;
   int widths[static_cast<int>(Tab::Count)];
+  int count = 0;
   for (int i = 0; i < tabs; ++i) {
-    widths[i] = canvas.textWidth(Font::Small, TAB_NAMES[i]);
+    widths[i] = frame.shown[i] ? canvas.textWidth(Font::Small, TAB_NAMES[i]) : 0;
     total += widths[i];
+    if (frame.shown[i]) ++count;
   }
   // Equal space on both sides of every name; the pill fills its share.
-  const int pad = std::max(4, (width - 2 * (MARGIN - 8) - total) / (2 * tabs));
+  const int pad = std::max(4, (width - 2 * (MARGIN - 8) - total) / (2 * std::max(1, count)));
   const int labelY = MASTHEAD_HEIGHT + (TAB_HEIGHT - canvas.lineHeight(Font::Small)) / 2;
-  int x = (width - (total + 2 * pad * tabs)) / 2;
+  int x = (width - (total + 2 * pad * count)) / 2;
   for (int i = 0; i < tabs; ++i) {
+    if (!frame.shown[i]) continue;
     const int cell = widths[i] + 2 * pad;
     const bool active = i == static_cast<int>(frame.tab);
     if (active) {

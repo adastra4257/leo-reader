@@ -34,6 +34,8 @@ struct Frame {
   int footerHeight = 0;
   // Battery level 0-100, drawn as an icon at the far right; -1 for none.
   int battery = -1;
+  // Tabs left out of the strip: Routine and Gym when the phone sends none.
+  bool shown[static_cast<int>(Tab::Count)] = {true, true, true, true, true};
 };
 
 // Draws the masthead and tab strip on a cleared canvas. Returns the area left

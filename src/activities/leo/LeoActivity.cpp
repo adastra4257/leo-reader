@@ -76,6 +76,7 @@ void LeoActivity::reload() {
     program = std::move(loadedProgram);
     progress = std::move(loadedProgress);
     hasProgram = training;
+    if (!tabShown(tab)) tab = Tab::Today;
   });
   rebuild();
 }
@@ -294,13 +295,6 @@ void LeoActivity::buildSystem() {
   phonePair.detail = "Once, so the app may sync with this reader";
   items.push_back(std::move(phonePair));
 
-  Item phone;
-  phone.what = What::Phone;
-  phone.kind = leoui::RowKind::Action;
-  phone.text = "Add from phone";
-  phone.detail = "Open the reader's own page, away from Leo";
-  items.push_back(std::move(phone));
-
   Item appearance;
   appearance.what = What::Appearance;
   appearance.kind = leoui::RowKind::Action;
@@ -405,7 +399,9 @@ void LeoActivity::moveSelection(const int delta) {
 void LeoActivity::switchTab(const int delta) {
   {
     RenderLock lock(*this);
-    tab = static_cast<Tab>((tabIndex(tab) + delta + TABS) % TABS);
+    do {
+      tab = static_cast<Tab>((tabIndex(tab) + delta + TABS) % TABS);
+    } while (!tabShown(tab));
     rows.clear();
     items.clear();
   }
@@ -809,13 +805,14 @@ void LeoActivity::render(RenderLock&&) {
   frame.status = statusText;
   frame.footerHeight = metrics.buttonHintsHeight + FOOTER_EXTRA;
   frame.battery = powerManager.getBatteryPercentage();
+  for (int i = 0; i < TABS; ++i) frame.shown[i] = tabShown(static_cast<Tab>(i));
   leoui::Area area = leoui::drawFrame(canvas, frame);
 
   bool showRows = true;
   if (tab == Tab::Today) {
     area = leoui::drawNote(canvas, area, "Leo", note.c_str(), 3);
     if (rows.empty()) {
-      leoui::drawEmpty(canvas, area, "All clear", "Nothing is open. Add a task from the List tab.");
+      leoui::drawEmpty(canvas, area, "All clear", "Nothing is open. Add a task from the To-do tab.");
       showRows = false;
     }
   } else if (tab == Tab::Routine) {

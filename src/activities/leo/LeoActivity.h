@@ -118,6 +118,11 @@ class LeoActivity final : public Activity {
   bool hasProgram = false;
   leo::Routine routine;
   bool hasRoutine = false;
+  // Routine and Gym show only when the phone has sent them (it sends nothing
+  // for one the person turned off in the app).
+  bool tabShown(leoui::Tab t) const {
+    return (t != leoui::Tab::Routine || hasRoutine) && (t != leoui::Tab::Train || hasProgram);
+  }
   // Index into routine.parts of the part shown on the Routine tab.
   int routinePart = 0;
   bool dark = false;
