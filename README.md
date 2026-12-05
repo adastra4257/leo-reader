@@ -1,3 +1,11 @@
+> **This is Leo's reader firmware**, a fork of CrossPoint Reader 2.0.0 that adds
+> one thing: [Leo](https://www.bryceware.com/leo/)'s to-do list, kept up to date
+> by the Leo iPhone app over Bluetooth. CrossPoint is unchanged and one row away.
+> Download the firmware from [Releases](https://github.com/adastra4257/leo-reader/releases/latest);
+> how to install it is at [bryceware.com/leo/reader](https://www.bryceware.com/leo/reader/),
+> and [LEO.md](LEO.md) describes the Leo part. Everything below is CrossPoint's own README.
+> Please report Leo problems here, not to the CrossPoint project.
+
 # CrossPoint Reader
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
