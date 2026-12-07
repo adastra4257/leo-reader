@@ -4,7 +4,7 @@ This is CrossPoint Reader 2.0.0 with one addition: Leo's to-do list. The reader
 starts on the list, shows it on the sleep screen, and keeps a full copy on its
 own SD card, so it works with no connection at all.
 
-The list itself belongs to Leo, the agent running on a computer (`~/Leo`). The
+The list itself belongs to Leo, the agent running on a computer (`~/Leo/leo-agent/agent`). The
 reader is Leo's display: "Sync with Leo" sends up what was checked off or
 changed here and brings down Leo's current list and note.
 
