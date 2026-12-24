@@ -23,6 +23,14 @@ TEST(ProtectedPaths, LeosTokenIsSensitive) {
   EXPECT_FALSE(isPluginPath("/leo/config.txt"));
 }
 
+TEST(ProtectedPaths, LeosNotesAreSensitive) {
+  EXPECT_TRUE(isSensitivePath("/leo/notes"));
+  EXPECT_TRUE(isSensitivePath("/leo/notes/01.txt"));
+  EXPECT_TRUE(isSensitivePath("/leo/notes-key.txt"));
+  EXPECT_TRUE(isSensitivePath("/leo/calendar.txt"));
+  EXPECT_FALSE(isSensitivePath("/leo/note.txt"));
+}
+
 TEST(ProtectedPaths, SpellingVariantsCannotDodgeTheMatch) {
   EXPECT_TRUE(isSensitivePath("/.crosspoint/./wifi.json"));
   EXPECT_TRUE(isSensitivePath("//.crosspoint//wifi.json"));

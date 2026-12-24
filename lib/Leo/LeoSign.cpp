@@ -66,7 +66,14 @@ class Sha256 {
       b = a;
       a = t1 + t2;
     }
-    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+    h[5] += f;
+    h[6] += g;
+    h[7] += hh;
   }
 
   uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
@@ -102,7 +109,16 @@ std::string sha256Hex(const std::string& data) {
   return hex(out, 32);
 }
 
-std::string hmacSha256Hex(const std::string& key, const std::string& message) {
+namespace {
+
+struct Piece {
+  const char* data;
+  size_t size;
+};
+
+// HMAC over `count` pieces as if they were one message. The pieces are read
+// where they are: a reply can be a third of the free memory.
+std::string hmacPieces(const std::string& key, const Piece* pieces, const size_t count) {
   uint8_t k[64] = {};
   if (key.size() > 64) {
     Sha256 sha;
@@ -115,7 +131,7 @@ std::string hmacSha256Hex(const std::string& key, const std::string& message) {
   Sha256 inner;
   for (int i = 0; i < 64; ++i) pad[i] = k[i] ^ 0x36;
   inner.update(pad, 64);
-  inner.update(message);
+  for (size_t i = 0; i < count; ++i) inner.update(reinterpret_cast<const uint8_t*>(pieces[i].data), pieces[i].size);
   uint8_t innerSum[32];
   inner.finish(innerSum);
   Sha256 outer;
@@ -127,11 +143,21 @@ std::string hmacSha256Hex(const std::string& key, const std::string& message) {
   return hex(out, 32);
 }
 
+std::string signAt(const std::string& token, const char* label, const std::string& nonce, const char* body,
+                   const size_t size) {
+  const Piece pieces[] = {{label, strlen(label)}, {"\n", 1}, {nonce.data(), nonce.size()}, {"\n", 1}, {body, size}};
+  return hmacPieces(token, pieces, 5);
+}
+
+}  // namespace
+
+std::string hmacSha256Hex(const std::string& key, const std::string& message) {
+  const Piece whole{message.data(), message.size()};
+  return hmacPieces(key, &whole, 1);
+}
+
 std::string syncSign(const std::string& token, const char* label, const std::string& nonce, const std::string& body) {
-  std::string message;
-  message.reserve(strlen(label) + nonce.size() + body.size() + 2);
-  message.append(label).append("\n").append(nonce).append("\n").append(body);
-  return hmacSha256Hex(token, message);
+  return signAt(token, label, nonce, body.data(), body.size());
 }
 
 bool sameSecret(const std::string& a, const std::string& b) {
@@ -141,8 +167,7 @@ bool sameSecret(const std::string& a, const std::string& b) {
   return diff == 0;
 }
 
-bool checkHello(const std::string& token, const std::string& challenge, const std::string& answer,
-                std::string& nonce) {
+bool checkHello(const std::string& token, const std::string& challenge, const std::string& answer, std::string& nonce) {
   // "leo1 " + 32 hex + " " + 64 hex, then an optional newline.
   if (answer.compare(0, 5, "leo1 ") != 0 || answer.size() < 5 + 32 + 1 + 64) return false;
   const std::string got = answer.substr(5, 32);
@@ -157,9 +182,8 @@ bool checkHello(const std::string& token, const std::string& challenge, const st
 bool checkReply(const std::string& token, const std::string& nonce, std::string& reply) {
   if (reply.size() < 4 + 64 + 1 || reply.compare(0, 4, "sig ") != 0 || reply[68] != '\n') return false;
   const std::string signature = reply.substr(4, 64);
-  const std::string body = reply.substr(69);
-  if (!sameSecret(signature, syncSign(token, "down", nonce, body))) return false;
-  reply = body;
+  if (!sameSecret(signature, signAt(token, "down", nonce, reply.data() + 69, reply.size() - 69))) return false;
+  reply.erase(0, 69);
   return true;
 }
 

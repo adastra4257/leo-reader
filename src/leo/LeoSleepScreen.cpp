@@ -23,6 +23,16 @@ constexpr int MAX_ROWS = 24;
 }  // namespace
 
 bool draw(GfxRenderer& renderer) {
+  if (leostore::privateSleep()) {
+    char date[16];
+    leo::formatLongDate(leostore::today(), date, sizeof(date));
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+    renderer.clearScreen();
+    GfxCanvas canvas(renderer);
+    leoui::drawPrivateSleep(canvas, date, powerManager.getBatteryPercentage());
+    if (leostore::darkMode()) renderer.invertScreen();
+    return true;
+  }
   std::vector<leo::Task> tasks;
   uint32_t rev = 0;
   // load(), not open(): going to sleep must not rewrite anything on the card.

@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "LeoLines.h"
+
 namespace leo {
 
 namespace {
@@ -317,6 +319,10 @@ std::string serializeFile(const std::vector<Task>& tasks, const uint32_t rev) {
     snprintf(line, sizeof(line), "# rev %u\n", static_cast<unsigned>(rev));
     content += line;
   }
+  // The right size at once: growing by doubling can take twice the list.
+  size_t size = content.size();
+  for (const Task& task : tasks) size += formatLine(task).size() + 1;
+  content.reserve(size);
   for (const Task& task : tasks) {
     content += formatLine(task);
     content += '\n';
@@ -562,22 +568,22 @@ int archiveDone(std::vector<Task>& tasks, const Day today, std::string& archive)
 
 bool parseSyncReply(const std::string& reply, SyncReply& out) {
   out = SyncReply{};
-  std::vector<std::string> lines;
+  // One line at a time: the reply is held whole already, and only the list at
+  // its head is read here.
   size_t pos = 0;
-  while (pos < reply.size()) {
-    size_t eol = reply.find('\n', pos);
-    if (eol == std::string::npos) eol = reply.size();
-    std::string line = reply.substr(pos, eol - pos);
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    lines.push_back(std::move(line));
-    pos = eol + 1;
-  }
-  if (lines.size() < 6 || lines[0] != "leo-sync 1") return false;
-
+  std::string line;
+  const auto next = [&] {
+    Span at;
+    if (!nextLine(reply, pos, at)) return false;
+    line.assign(reply, at.at, at.size);
+    return true;
+  };
   // "name value" with a decimal value that fits the given number of digits.
-  const auto number = [](const std::string& line, const char* name, const int maxDigits, long long& value) {
+  const auto number = [&](const char* name, const int maxDigits, long long& value) {
     const size_t nameLen = strlen(name);
-    if (line.compare(0, nameLen, name) != 0 || line.size() <= nameLen + 1 || line[nameLen] != ' ') return false;
+    if (!next() || line.compare(0, nameLen, name) != 0 || line.size() <= nameLen + 1 || line[nameLen] != ' ') {
+      return false;
+    }
     value = 0;
     int digits = 0;
     for (size_t i = nameLen + 1; i < line.size(); ++i, ++digits) {
@@ -590,21 +596,26 @@ bool parseSyncReply(const std::string& reply, SyncReply& out) {
   long long rev = 0;
   long long time = 0;
   long long count = 0;
-  if (!number(lines[1], "rev", 9, rev) || rev == 0) return false;
-  if (!number(lines[2], "time", 12, time)) return false;
-  if (lines[3] != "note" && lines[3].compare(0, 5, "note ") != 0) return false;
-  if (!number(lines[4], "tasks", 4, count) || count > static_cast<long long>(MAX_TASKS)) return false;
-  if (lines.size() < static_cast<size_t>(count) + 6 || lines[5 + count] != "end") return false;
+  if (!next() || line != "leo-sync 1") return false;
+  if (!number("rev", 9, rev) || rev == 0) return false;
+  if (!number("time", 12, time)) return false;
+  if (!next() || (line != "note" && line.compare(0, 5, "note ") != 0)) return false;
+  std::string note = line.size() > 5 ? sanitizeText(line.substr(5)) : std::string();
+  if (!number("tasks", 4, count) || count > static_cast<long long>(MAX_TASKS)) return false;
+
+  std::vector<Task> tasks;
+  tasks.reserve(static_cast<size_t>(count));
+  for (long long i = 0; i < count; ++i) {
+    Task task;
+    if (!next() || !parseLine(line, task)) return false;
+    tasks.push_back(std::move(task));
+  }
+  if (!next() || line != "end") return false;
 
   out.rev = static_cast<uint32_t>(rev);
   out.time = time;
-  out.note = lines[3].size() > 5 ? sanitizeText(lines[3].substr(5)) : std::string();
-  out.tasks.reserve(static_cast<size_t>(count));
-  for (long long i = 0; i < count; ++i) {
-    Task task;
-    if (!parseLine(lines[5 + i], task)) return false;
-    out.tasks.push_back(std::move(task));
-  }
+  out.note = std::move(note);
+  out.tasks = std::move(tasks);
   return true;
 }
 

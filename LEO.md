@@ -5,11 +5,10 @@ starts on the list, shows it on the sleep screen, and keeps a full copy on its
 own SD card, so it works with no connection at all.
 
 The list itself belongs to Leo, the agent running on a computer (`~/Leo/leo-agent/agent`). The
-reader is Leo's display: "Sync with Leo" sends up what was checked off or
+reader is Leo's display: a sync sends up what was checked off or
 changed here and brings down Leo's current list and note.
 
-CrossPoint itself is unchanged and one row away: **Books (CrossPoint)** at the
-bottom of the list. CrossPoint's home menu has a **Leo** entry to come back, and
+CrossPoint itself is unchanged and one tile away: **Books**, in the Apps tab. CrossPoint's home menu has a **Leo** entry to come back, and
 the reader returns to Leo whenever it wakes with no book open.
 
 ## Using it
@@ -22,7 +21,7 @@ Five tabs, shown in a strip under the masthead:
 | To-do | everything, in Today / Later / Done, and "Add a task" |
 | Routine | today's routine by part of the day (Morning, Night, ...), set per day of the week |
 | Gym | the next session in the training rotation |
-| System | Sync with phone, Pair with phone, Appearance (light or dark), Books (CrossPoint), versions |
+| Apps | one grid of icons: Sync, Books, Notes, Calendar, each sheet written in the Leo app, Settings (Pair with phone, Appearance, While asleep, versions) |
 
 The tabs are named as the Leo app names them (since leo.19). Routine and Gym
 show only when the phone has sent one: the app sends nothing for a part the
@@ -32,9 +31,9 @@ person turned off, and the tab goes away at the next sync.
 | --- | --- |
 | Side Up / Down | move through the rows of a tab |
 | Front Left / Right | change tab |
-| Confirm | check a task or exercise off (or reopen it); open a System row |
+| Confirm | check a task or exercise off (or reopen it); open a row or a tile |
 | Hold Confirm | on a task: Put in Today, Due date, Edit, Delete. On an exercise: change the load |
-| Back | return to the Today tab |
+| Back | close an open page, then return to the Today tab |
 
 The selected row has a heavy bar at its left edge and shows its full text.
 
@@ -51,6 +50,71 @@ The list is ordered for you:
 Dates show as `today`, `tomorrow`, `Wed 2d`, `11-23 7d`. A date that has passed
 shows as the plain date. There are no counts of what is late or undone.
 
+## Notes
+
+Notes, in Apps (since leo.22; a tab in leo.21), shows the notes from the phone,
+to read only. Confirm opens one, the side buttons turn its pages. In order:
+jotted thoughts first, then the most recently changed. They are kept as
+`/leo/notes/01.txt` and on, one marked line for each heading, paragraph, bullet
+or checkbox (`lib/Leo/LeoNotes.h`). They cross only when they changed: the
+upload says which set is here (`#notes <key>`) and how long a reply there is
+memory for (`#room <bytes>`). The phone sends the whole set, shortened to fit,
+or, with no room for any, leaves the ones here alone. At most fourteen notes,
+6 KB each and 24 KB together; a longer one ends by saying that the rest is in
+the app. Needs Leo 1.7.0 on the phone.
+
+There is no lock on the reader: whoever holds it can read the notes, and they
+are plain text on the card. The web file manager does not serve or change them
+(`src/network/ProtectedPaths.h`).
+
+## Calendar
+
+Calendar, in Apps (since leo.23), shows the next two weeks from the phone's
+calendars, to read only: a heading for each day, then its events by time. It is
+as the phone had it at the last sync, and days gone by are left out. It crosses
+the way the notes do, only when it changed (`#cal <key>` in the upload), and is
+kept whole in `/leo/calendar.txt` (`lib/Leo/LeoCalendar.h`). Like the notes, it
+can be read by whoever holds the reader. A switch in the app (Menu, Connections)
+stops sending it. Needs Leo 1.7.0 on the phone, allowed to read calendars.
+
+## Asleep
+
+The sleep screen shows the list, as paper would. For someone who would rather
+it didn't, Apps, Settings, While asleep changes it to a page that says only
+that the reader is closed.
+
+## Apps
+
+The Apps tab is a grid of tiles, three to a row. The side buttons move through
+them, Confirm opens one, and the selected tile's name and one line about it
+show at the foot. Sync and Books act at once; Settings and each app open as a
+page inside the tab, and Back closes the page.
+
+An app is a sheet of rows the person writes in the Leo app, on its Work tab
+(Leo 1.7.0, with Work turned on): the reader only shows it. It is one file, `/leo/apps/<id>.txt` (the id in lowercase
+letters, digits and `-`):
+
+    # Scope dial-in
+    > .308, 168 gr, zeroed at 100 yd
+    @ target
+    ## Elevation
+    300 yd = 4.8 MOA up
+      19 clicks
+
+`# ` is the title, `> ` one line about it, `@ ` its icon (`target`, `plan`,
+`list`, `calc`, `books`; with none, the tile shows the title's first letter),
+`## ` opens a section. Any other line is a row, ` = ` splitting it into text
+and a value at the right; an indented line is the detail of the row above.
+At most 12 apps, 80 rows and 8 KB each; the phone sends 24 KB together at most,
+and less when the reader says it has less room.
+
+The phone sends its apps after the list in a sync reply (`apps N`, then
+`app <id> <lines>` and the file's lines for each, then `endapps`), and the
+card's apps become exactly those. A reply with no apps block, or one cut
+short, leaves the card's apps alone. So a file copied on by hand stays until a
+phone with Work on and a first sheet made syncs, and turning Work off leaves
+the last sheets here.
+
 ## Routine
 
 The routine comes from `mind/routine.md` on Leo's machine and is set by day of
@@ -62,7 +126,7 @@ is shown.
 
 ## Training
 
-The Train tab shows the next session of the rotation Leo keeps
+The Gym tab shows the next session of the rotation Leo keeps
 (`mind/body/program.txt` on Leo's machine): each exercise with its sets and
 reps and the load last used, and a bar of segments that fills as you go.
 
@@ -76,7 +140,7 @@ reps and the load last used, and a bar of segments that fills as you go.
 - Everything is kept on the card and sent to Leo at the next sync, which also
   brings back the program with the loads updated.
 
-The tab reads "No routine yet" until the first sync brings the program.
+The tab appears after the first sync that brings a program.
 
 ## Syncing with Leo
 
@@ -85,8 +149,8 @@ machine prints it):
 
     token=...
 
-(Since leo.18 the System tab no longer offers this: the reader syncs only with
-the Leo app, over Bluetooth, from **Sync with phone**. The Wi-Fi code below is
+(Since leo.18 no screen offers this: the reader syncs only with the Leo app,
+over Bluetooth, from the **Sync** tile in Apps. The Wi-Fi code below is
 kept in the tree, unused.)
 
 The System tab then offered **Sync with Leo**. It joins your saved WiFi, finds
@@ -137,10 +201,14 @@ sending something twice, or losing power halfway, does no harm.
 | `/leo/note.txt` | Leo's note from the last sync |
 | `/leo/routine.txt` | the week's routine and today's ticks |
 | `/leo/routine-log.txt` | ticks from earlier days waiting for a sync |
-| `/leo/ui.txt` | appearance (`dark=1`) |
+| `/leo/ui.txt` | appearance (`dark=1`) and the sleep screen (`sleep=private`) |
+| `/leo/calendar.txt` | the coming days, as the last sync brought them |
 | `/leo/train.txt` | the training program from the last sync |
 | `/leo/train-state.txt` | the session in progress |
 | `/leo/train-log.txt` | finished sessions waiting for a sync |
+| `/leo/apps/<id>.txt` | one app's sheet, from the last sync (see Apps) |
+| `/leo/notes/NN.txt` | one note from the phone, in the order shown (see Using it) |
+| `/leo/notes-key.txt` | which set of notes is here; missing means ask for them again |
 | `/leo/config.txt` | optional; `server=` and `token=` for syncing with Leo, `tz=` for a POSIX timezone rule (default US Central) |
 
 A line of `todo.txt`: `- [ ] MATH 2010 Midterm 2 @2026-11-18 ^k3f9q`. ` *` pins
@@ -179,6 +247,10 @@ newest first (earlier builds were not numbered in their commits):
 
 | Release | Date | What changed |
 | --- | --- | --- |
+| leo.23 | 2026-12-23 | Calendar in Apps: the next two weeks from the phone's calendars. A setting, While asleep, that keeps the list off the sleep screen; off until chosen |
+| leo.22 | 2026-12-23 | Notes moved from a tab to a tile in Apps, there even before any have arrived. Notes and sheets are found in the reply in place and taken out before the rest is read; the reader tells the phone how much it has room for. Started on the X4; one sync, with a phone that sends no notes. A sync with notes, and the X3, are untested |
+| leo.21 | 2026-12-23 | Notes tab. A sync reply is checked and read in place: it took up to four times its size in memory before, which a reply with notes in it would not have survived. The pairing screen names the app's menu as it is now; more room under Leo's line on Today; long page titles take two lines. Flashed to the X4 and started; the Notes tab is checked as drawings and in host tests only |
+| leo.20 | 2026-12-20 | Apps replaces System: a grid of icons (Sync, Books, apps, Settings). An app is a sheet of rows in `/leo/apps`, sent by the phone at sync. Flashed and started; the screens were checked as drawings only, and no phone sends apps yet |
 | leo.19 | 2026-12-05 | Tabs named as in the app (To-do, Gym); Routine and Gym hidden when the app has them off; "Add from phone" (the Wi-Fi page) left out of System, its code kept |
 | leo.18 | 2026-12-02 | Syncs only with the Leo app, over Bluetooth: the Wi-Fi "Sync with Leo" and "Set the clock" rows are gone (breaking for Wi-Fi sync) |
 | leo.17 | 2026-12-02 | One Bluetooth layout on the pairing and sync screens, with a `MODE` characteristic; fuller link logging. First end-to-end Bluetooth sync |
@@ -198,6 +270,10 @@ newest first (earlier builds were not numbered in their commits):
 | `src/leo/LeoWeb.*`, `src/network/html/LeoPage.html` | the phone page |
 | `lib/Leo/LeoRoutine.*` | the routine by weekday, its ticks and log; no device code |
 | `lib/Leo/LeoTrain.*` | the training program, progress and log; no device code |
+| `lib/Leo/LeoApps.*` | an app's sheet and the apps block of a sync reply; no device code |
+| `lib/Leo/LeoCalendar.*` | the coming days from the phone and their block of a sync reply; no device code |
+| `lib/Leo/LeoNotes.*` | the notes from the phone and their block of a sync reply; no device code |
+| `lib/Leo/LeoLines.h` | reading a reply line by line without copying it |
 | `lib/Leo/LeoUi.*`, `LeoCanvas.h` | how every Leo screen is drawn |
 | `src/activities/leo/` | the tabbed screen, sync and clock |
 | `test/leo_ui` | draws the screens to image files on a computer |

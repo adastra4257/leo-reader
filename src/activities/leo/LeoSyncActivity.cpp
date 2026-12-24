@@ -223,7 +223,7 @@ void LeoSyncActivity::runSync() {
   if (!complete) return fail("The reply arrived incomplete");
   if (!leo::checkReply(config.token, nonce, reply)) return fail("The reply was not signed by Leo");
   if (!leo::parseSyncReply(reply, parsed)) return fail("The reply arrived incomplete");
-  if (!leostore::applySync(parsed, reply)) return fail("Could not save. Check the SD card.");
+  if (!leostore::applySync(parsed, std::move(reply))) return fail("Could not save. Check the SD card.");
   reply = std::string();
 
   snprintf(detail, sizeof(detail), "The list and training plan are current.");

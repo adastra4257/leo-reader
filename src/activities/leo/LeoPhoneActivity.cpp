@@ -2,6 +2,7 @@
 
 #include <BlePageTurner.h>
 #include <GfxRenderer.h>
+#include <HalMemory.h>
 #include <HalPowerManager.h>
 #include <I18n.h>
 #include <LeoLink.h>
@@ -12,7 +13,9 @@
 #include <WiFi.h>
 #include <esp_random.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <string>
 
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
@@ -125,6 +128,15 @@ void LeoPhoneActivity::handle(leoble::Event& event) {
       }
       std::string upload;
       if (!leostore::readForUpload(upload)) return fail("The list could not be read");
+      // How long a reply there is room for, in one piece, beside the list read
+      // out of it (under twice the upload) and what Bluetooth needs meanwhile.
+      // The phone fits the sheets and notes to it.
+      const auto heap = HalMemory::getInternalHeap();
+      const size_t beside = 20 * 1024 + 2 * upload.size();
+      const size_t room = std::min<size_t>(heap.largestBlockBytes > 4096 ? heap.largestBlockBytes - 4096 : 0,
+                                           heap.freeBytes > beside ? heap.freeBytes - beside : 0);
+      LOG_INF("LEO", "Free heap %zu, largest block %zu", heap.freeBytes, heap.largestBlockBytes);
+      upload += "#room " + std::to_string(room / 4096 * 4096) + "\n";
       const std::string signature = leo::syncSign(token, "up", nonce, upload);
       if (!leoble::send('U', leo::link::uploadPayload(nonce, signature, upload))) {
         return fail("The phone went out of reach");
@@ -137,7 +149,7 @@ void LeoPhoneActivity::handle(leoble::Event& event) {
       leo::SyncReply parsed;
       if (!leo::checkReply(token, nonce, reply)) return fail("The reply was not signed by Leo");
       if (!leo::parseSyncReply(reply, parsed)) return fail("The reply arrived incomplete");
-      if (!leostore::applySync(parsed, reply)) return fail("Could not save. Check the SD card.");
+      if (!leostore::applySync(parsed, std::move(reply))) return fail("Could not save. Check the SD card.");
       LOG_INF("LEO", "Synced with phone: rev %u, %u tasks", static_cast<unsigned>(parsed.rev),
               static_cast<unsigned>(parsed.tasks.size()));
       return succeed("The list and training plan are current.");
@@ -189,7 +201,8 @@ void LeoPhoneActivity::render(RenderLock&&) {
   GfxCanvas canvas(renderer);
   const int battery = powerManager.getBatteryPercentage();
   char code[16];
-  snprintf(code, sizeof(code), "%03u %03u", static_cast<unsigned>(passkey / 1000), static_cast<unsigned>(passkey % 1000));
+  snprintf(code, sizeof(code), "%03u %03u", static_cast<unsigned>(passkey / 1000),
+           static_cast<unsigned>(passkey % 1000));
   switch (state) {
     case State::Starting:
       leoui::drawMessage(canvas, "Phone", "Starting", "Turning on Bluetooth.", footer, battery);
@@ -197,7 +210,8 @@ void LeoPhoneActivity::render(RenderLock&&) {
     case State::Waiting:
       if (pairing) {
         leoui::drawMessage(canvas, "Pair", code,
-                           "In the Leo app: Settings, Reader, Pair a reader. Enter this code when asked.", footer, battery);
+                           "In the Leo app: Menu, Connections, Pair a reader. Enter this code when asked.", footer,
+                           battery);
       } else {
         leoui::drawMessage(canvas, "Sync", "Looking for your phone", "Keep the phone near, with Leo installed.", footer,
                            battery);

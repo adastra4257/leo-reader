@@ -31,7 +31,7 @@ constexpr int SEGMENT_HEIGHT = 32;
 constexpr int SEGMENT_GAP = 8;
 constexpr int SEGMENT_PAD = 14;
 
-const char* const TAB_NAMES[] = {"Today", "To-do", "Routine", "Gym", "System"};  // as the app names them
+const char* const TAB_NAMES[] = {"Today", "To-do", "Routine", "Gym", "Apps"};  // as the app names them
 const char* const DAY_INITIALS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 constexpr int STATUS_STRIP = 56;
 constexpr int STATUS_PILL_HEIGHT = 30;
@@ -274,10 +274,41 @@ void drawRow(Canvas& canvas, const Row& row, const Area& area, const int y, cons
 
 }  // namespace
 
+namespace {
+
+// How much of `word` fits, in whole characters; at least one of them.
+size_t fittingBytes(const Canvas& canvas, const Font font, const std::string& word, const int maxWidth) {
+  if (canvas.textWidth(font, word.c_str()) <= maxWidth) return word.size();
+  size_t fits = 1;
+  while (fits < word.size() && isContinuation(word[fits])) ++fits;
+  size_t tooMany = word.size();
+  while (true) {
+    size_t middle = fits + (tooMany - fits) / 2;
+    while (middle > fits && isContinuation(word[middle])) --middle;
+    if (middle == fits) {
+      // Only whole characters after this one are left to try.
+      middle = fits + 1;
+      while (middle < tooMany && isContinuation(word[middle])) ++middle;
+      if (middle >= tooMany) return fits;
+    }
+    if (canvas.textWidth(font, word.substr(0, middle).c_str()) <= maxWidth) {
+      fits = middle;
+    } else {
+      tooMany = middle;
+    }
+  }
+}
+
+}  // namespace
+
 std::string fit(const Canvas& canvas, const Font font, const char* text, const int maxWidth) {
   std::string out = text ? text : "";
   if (maxWidth <= 0) return std::string();
   if (canvas.textWidth(font, out.c_str()) <= maxWidth) return out;
+  // Straight to about the right length, then by single characters.
+  out.resize(fittingBytes(canvas, font, out, std::max(1, maxWidth - canvas.textWidth(font, "..."))));
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  if (canvas.textWidth(font, (out + "...").c_str()) <= maxWidth) return out + "...";
   while (!out.empty()) {
     // Drop one whole character, then any space left hanging.
     out.pop_back();
@@ -293,28 +324,41 @@ std::string fit(const Canvas& canvas, const Font font, const char* text, const i
 std::vector<std::string> wrap(const Canvas& canvas, const Font font, const char* text, const int maxWidth,
                               const int maxLines) {
   std::vector<std::string> lines;
-  if (!text || maxLines <= 0) return lines;
+  if (!text || maxLines <= 0 || maxWidth <= 0) return lines;
   std::string line;
   const char* cursor = text;
+  bool midWord = false;  // the word before was cut here, so no space goes between
   while (*cursor != '\0') {
-    while (*cursor == ' ') ++cursor;
+    while (*cursor == ' ') {
+      ++cursor;
+      midWord = false;
+    }
     const char* end = cursor;
     while (*end != '\0' && *end != ' ') ++end;
     if (end == cursor) break;
-    const std::string word(cursor, static_cast<size_t>(end - cursor));
-    const std::string candidate = line.empty() ? word : line + " " + word;
+    std::string word(cursor, static_cast<size_t>(end - cursor));
+    // A word wider than a line (a web address) is cut into pieces that fit.
+    const size_t piece = fittingBytes(canvas, font, word, maxWidth);
+    const bool cut = piece < word.size();
+    if (cut) {
+      word.resize(piece);
+      end = cursor + piece;
+    }
+    const char* const space = midWord ? "" : " ";
+    const std::string candidate = line.empty() ? word : line + space + word;
     if (line.empty() || canvas.textWidth(font, candidate.c_str()) <= maxWidth) {
       line = candidate;
     } else {
       if (static_cast<int>(lines.size()) == maxLines - 1) {
         // No room for another line: the rest is cut, visibly.
-        lines.push_back(fit(canvas, font, (line + " " + cursor).c_str(), maxWidth));
+        lines.push_back(fit(canvas, font, (line + space + cursor).c_str(), maxWidth));
         return lines;
       }
       lines.push_back(line);
       line = word;
     }
     cursor = end;
+    midWord = cut;
   }
   if (!line.empty()) lines.push_back(fit(canvas, font, line.c_str(), maxWidth));
   return lines;
@@ -428,7 +472,7 @@ Area drawNote(Canvas& canvas, const Area& area, const char* label, const char* t
     canvas.text(Font::Body, area.x + MARGIN, y, line.c_str());
     y += canvas.lineHeight(Font::Body);
   }
-  y += 6;
+  y += 14;
   Area rest = area;
   rest.y = y;
   rest.h = area.bottom() - y;
@@ -462,6 +506,324 @@ Area drawHeading(Canvas& canvas, const Area& area, const char* title, const char
   rest.y = y;
   rest.h = area.bottom() - rest.y;
   return rest;
+}
+
+namespace {
+
+constexpr int TILE_COLUMNS = 3;
+constexpr int TILE_GAP = 16;
+constexpr int TILE_HEIGHT = 104;
+constexpr int TILE_RADIUS = 18;
+constexpr int TILE_LINE = 2;
+constexpr int TILE_LABEL_GAP = 6;
+constexpr int TILE_ROW_GAP = 14;
+constexpr int ICON = 56;  // every icon is drawn in a box this size
+
+// A rounded outline: ink outside, the tile's own colour inside.
+void outline(Canvas& canvas, const int x, const int y, const int w, const int h, const int r, const int t,
+             const bool ink) {
+  canvas.fillRound(x, y, w, h, r, ink);
+  canvas.fillRound(x + t, y + t, w - 2 * t, h - 2 * t, r > t ? r - t : 0, !ink);
+}
+
+// An arrowhead of the given height whose point is at (tipX, cy), facing right or left.
+void arrowHead(Canvas& canvas, const int tipX, const int cy, const int height, const bool right, const bool ink) {
+  for (int i = 0; i < height / 2; ++i) {
+    const int x = right ? tipX - i : tipX + i;
+    canvas.fill(x, cy - i, 1, 2 * i + 1, ink);
+  }
+}
+
+// (x, y) is the top-left of the ICON box. `ink` is black on a plain tile and
+// white on the selected one.
+void drawIcon(Canvas& canvas, const Icon icon, const char* label, const int x, const int y, const bool ink) {
+  switch (icon) {
+    case Icon::Sync: {
+      // Two arrows passing: out to the phone, back to the reader.
+      canvas.fillRound(x + 6, y + 15, 34, 6, 3, ink);
+      arrowHead(canvas, x + 52, y + 18, 26, true, ink);
+      canvas.fillRound(x + 16, y + 35, 34, 6, 3, ink);
+      arrowHead(canvas, x + 4, y + 38, 26, false, ink);
+      break;
+    }
+    case Icon::Books: {
+      // Three spines on a shelf.
+      canvas.fillRound(x + 6, y + 6, 12, 40, 3, ink);
+      outline(canvas, x + 22, y + 12, 12, 34, 3, 3, ink);
+      canvas.fillRound(x + 38, y + 4, 12, 42, 3, ink);
+      canvas.fillRound(x + 2, y + 48, 52, 4, 2, ink);
+      break;
+    }
+    case Icon::Settings: {
+      // Three sliders.
+      static const int KNOB[3] = {34, 12, 26};
+      for (int i = 0; i < 3; ++i) {
+        const int cy = y + 12 + i * 16;
+        canvas.fillRound(x + 4, cy - 2, 48, 4, 2, ink);
+        canvas.fillRound(x + KNOB[i], cy - 7, 14, 14, 7, ink);
+        canvas.fillRound(x + KNOB[i] + 4, cy - 3, 6, 6, 3, !ink);
+      }
+      break;
+    }
+    case Icon::Target: {
+      // A reticle: a ring, a cross through it, a dot at the centre.
+      outline(canvas, x + 6, y + 6, 44, 44, 22, 4, ink);
+      canvas.fill(x + 26, y, 4, 20, ink);
+      canvas.fill(x + 26, y + 36, 4, 20, ink);
+      canvas.fill(x, y + 26, 20, 4, ink);
+      canvas.fill(x + 36, y + 26, 20, 4, ink);
+      canvas.fillRound(x + 24, y + 24, 8, 8, 4, ink);
+      break;
+    }
+    case Icon::Plan: {
+      // A clipboard with lines ticked off.
+      outline(canvas, x + 8, y + 6, 40, 48, 6, 4, ink);
+      canvas.fillRound(x + 19, y + 1, 18, 10, 4, ink);
+      for (int i = 0; i < 3; ++i) {
+        canvas.fillRound(x + 16, y + 20 + i * 10, 6, 5, 2, ink);
+        canvas.fillRound(x + 26, y + 21 + i * 10, 15, 3, 1, ink);
+      }
+      break;
+    }
+    case Icon::Note: {
+      // A page of writing with its corner turned.
+      outline(canvas, x + 8, y + 2, 40, 52, 6, 4, ink);
+      for (int i = 0; i < 14; ++i) canvas.fill(x + 34 + i, y + 2, 1, i + 1, !ink);
+      for (int i = 0; i < 14; ++i) canvas.fill(x + 34, y + 2 + i, i + 1, 1, ink);
+      for (int i = 0; i < 3; ++i) canvas.fillRound(x + 17, y + 23 + i * 9, i == 2 ? 14 : 22, 4, 2, ink);
+      break;
+    }
+    case Icon::Calendar: {
+      // A month: two rings, a solid head, days under it.
+      outline(canvas, x + 4, y + 7, 48, 46, 8, 4, ink);
+      canvas.fill(x + 6, y + 18, 44, 4, ink);
+      canvas.fillRound(x + 15, y + 1, 5, 12, 2, ink);
+      canvas.fillRound(x + 36, y + 1, 5, 12, 2, ink);
+      for (int row = 0; row < 2; ++row) {
+        for (int col = 0; col < 3; ++col) canvas.fillRound(x + 14 + col * 11, y + 28 + row * 11, 6, 6, 2, ink);
+      }
+      break;
+    }
+    case Icon::List: {
+      for (int i = 0; i < 3; ++i) {
+        canvas.fillRound(x + 4, y + 9 + i * 16, 8, 8, 4, ink);
+        canvas.fillRound(x + 18, y + 11 + i * 16, 34, 4, 2, ink);
+      }
+      break;
+    }
+    case Icon::Calc: {
+      outline(canvas, x + 8, y + 2, 40, 52, 8, 4, ink);
+      canvas.fillRound(x + 15, y + 9, 26, 10, 3, ink);
+      for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) canvas.fillRound(x + 15 + col * 10, y + 24 + row * 9, 6, 6, 2, ink);
+      }
+      break;
+    }
+    case Icon::Letter:
+    default: {
+      // The title's first character (all the bytes of it), large.
+      char letter[5] = {0};
+      size_t length = 0;
+      if (label && label[0] != '\0') {
+        letter[length++] = label[0];
+        while (length < 4 && isContinuation(label[length])) {
+          letter[length] = label[length];
+          ++length;
+        }
+      }
+      const int w = canvas.textWidth(Font::TitleBold, letter);
+      canvas.text(Font::TitleBold, x + (ICON - w) / 2, y + (ICON - canvas.lineHeight(Font::TitleBold)) / 2, letter,
+                  ink);
+      break;
+    }
+  }
+}
+
+}  // namespace
+
+Icon iconNamed(const char* name) {
+  static const struct {
+    const char* name;
+    Icon icon;
+  } NAMES[] = {{"sync", Icon::Sync},     {"books", Icon::Books}, {"settings", Icon::Settings},
+               {"target", Icon::Target}, {"plan", Icon::Plan},   {"list", Icon::List},
+               {"calc", Icon::Calc},     {"note", Icon::Note},   {"calendar", Icon::Calendar}};
+  for (const auto& known : NAMES) {
+    if (name && strcmp(name, known.name) == 0) return known.icon;
+  }
+  return Icon::Letter;
+}
+
+RowsResult drawTiles(Canvas& canvas, const Area& area, const Tile* tiles, const int count, const int selected,
+                     int top) {
+  const int small = canvas.lineHeight(Font::Small);
+  const int body = canvas.lineHeight(Font::Body);
+  const int tileWidth = (area.w - 2 * MARGIN - (TILE_COLUMNS - 1) * TILE_GAP) / TILE_COLUMNS;
+  const int pitch = TILE_HEIGHT + TILE_LABEL_GAP + small + TILE_ROW_GAP;
+  // The foot: a rule, the selected tile's name, and one line about it.
+  const int footHeight = RULE + 10 + body + small + 8;
+  const int gridTop = area.y + 16;
+  const int visibleRows = std::max(1, (area.bottom() - footHeight - gridTop + TILE_ROW_GAP) / pitch);
+  const int rowCount = (count + TILE_COLUMNS - 1) / TILE_COLUMNS;
+
+  const int selectedRow = selected < 0 ? 0 : selected / TILE_COLUMNS;
+  if (selectedRow < top) top = selectedRow;
+  if (selectedRow >= top + visibleRows) top = selectedRow - visibleRows + 1;
+  top = std::max(0, std::min(top, std::max(0, rowCount - visibleRows)));
+
+  for (int i = top * TILE_COLUMNS; i < count && i < (top + visibleRows) * TILE_COLUMNS; ++i) {
+    const int x = area.x + MARGIN + (i % TILE_COLUMNS) * (tileWidth + TILE_GAP);
+    const int y = gridTop + (i / TILE_COLUMNS - top) * pitch;
+    const bool chosen = i == selected;
+    if (chosen) {
+      canvas.fillRound(x, y, tileWidth, TILE_HEIGHT, TILE_RADIUS, true);
+    } else {
+      outline(canvas, x, y, tileWidth, TILE_HEIGHT, TILE_RADIUS, TILE_LINE, true);
+    }
+    drawIcon(canvas, tiles[i].icon, tiles[i].label, x + (tileWidth - ICON) / 2, y + (TILE_HEIGHT - ICON) / 2, !chosen);
+    const std::string label = fit(canvas, Font::Small, tiles[i].label, tileWidth);
+    canvas.text(Font::Small, x + (tileWidth - canvas.textWidth(Font::Small, label.c_str())) / 2,
+                y + TILE_HEIGHT + TILE_LABEL_GAP, label.c_str());
+  }
+
+  if (selected >= 0 && selected < count) {
+    int y = area.bottom() - footHeight;
+    canvas.fill(area.x + MARGIN, y, area.w - 2 * MARGIN, RULE);
+    y += RULE + 10;
+    const int width = area.w - 2 * MARGIN;
+    canvas.text(Font::BodyBold, area.x + MARGIN, y, fit(canvas, Font::BodyBold, tiles[selected].label, width).c_str());
+    if (tiles[selected].detail && tiles[selected].detail[0] != '\0') {
+      canvas.text(Font::Small, area.x + MARGIN, y + body,
+                  fit(canvas, Font::Small, tiles[selected].detail, width).c_str());
+    }
+  }
+  return RowsResult{top, visibleRows * TILE_COLUMNS};
+}
+
+namespace {
+
+constexpr int PAGE_HEAD_TOP = 12;
+constexpr int PAGE_HEAD_LABEL_GAP = 4;
+constexpr int PAGE_HEAD_TITLE_GAP = 2;
+constexpr int PAGE_HEAD_FOOT = 8;
+
+int pageHeadHeight(const Canvas& canvas, const int width, const char* title, const char* about) {
+  const int small = canvas.lineHeight(Font::Small);
+  const int titles = static_cast<int>(wrap(canvas, Font::TitleBold, title, width, 2).size());
+  const int abouts = static_cast<int>(wrap(canvas, Font::Small, about, width, 2).size());
+  return PAGE_HEAD_TOP + small + PAGE_HEAD_LABEL_GAP + titles * canvas.lineHeight(Font::TitleBold) +
+         PAGE_HEAD_TITLE_GAP + abouts * small + PAGE_HEAD_FOOT + RULE;
+}
+
+}  // namespace
+
+Area drawPageHead(Canvas& canvas, const Area& area, const char* from, const char* title, const char* about) {
+  const int width = area.w - 2 * MARGIN;
+  int y = area.y + PAGE_HEAD_TOP;
+  dashLabel(canvas, area.x + MARGIN, y, from);
+  y += canvas.lineHeight(Font::Small) + PAGE_HEAD_LABEL_GAP;
+  for (const std::string& line : wrap(canvas, Font::TitleBold, title, width, 2)) {
+    canvas.text(Font::TitleBold, area.x + MARGIN, y, line.c_str());
+    y += canvas.lineHeight(Font::TitleBold);
+  }
+  y += PAGE_HEAD_TITLE_GAP;
+  for (const std::string& line : wrap(canvas, Font::Small, about, width, 2)) {
+    canvas.text(Font::Small, area.x + MARGIN, y, line.c_str());
+    y += canvas.lineHeight(Font::Small);
+  }
+  Area rest = area;
+  rest.y = area.y + pageHeadHeight(canvas, width, title, about);
+  rest.h = area.bottom() - rest.y;
+  canvas.fill(area.x + MARGIN, rest.y - RULE, width, RULE);
+  return rest;
+}
+
+namespace {
+
+constexpr int NOTE_LINE = 3;      // added between lines, for reading
+constexpr int NOTE_GAP = 9;       // above a paragraph or a list
+constexpr int NOTE_ITEM_GAP = 3;  // between the items of a list
+constexpr int NOTE_HEADING_GAP = 18;
+constexpr int NOTE_BULLET_INDENT = 20;
+constexpr int NOTE_BULLET = 6;
+
+// Goes through a note's lines as they fall on pages: `first` pixels of room on
+// page 0, `rest` on the others. Draws the ones on page `draw` at (x, y); -1
+// draws none. Returns the number of pages.
+int flowNote(Canvas& canvas, const leo::Note& note, const int width, const int first, const int rest, const int draw,
+             const int x, const int y) {
+  const int step = canvas.lineHeight(Font::Body) + NOTE_LINE;
+  int page = 0;
+  int used = 0;
+  char before = '\0';
+  bool numbered = false;
+  for (const leo::NoteLine& line : note.lines) {
+    const bool heading = line.kind == '=';
+    const bool box = line.kind == 'o' || line.kind == 'x';
+    const Font font = heading ? Font::BodyBold : Font::Body;
+    const int indent = box ? TEXT_INDENT : line.kind == '-' ? NOTE_BULLET_INDENT : 0;
+    const bool wasNumbered = numbered;
+    numbered = line.kind == '.' && line.text[0] >= '0' && line.text[0] <= '9';
+    const bool item = numbered ? wasNumbered : indent > 0 && (before == 'o' || before == 'x' || before == '-');
+    int gap = heading ? NOTE_HEADING_GAP : item ? NOTE_ITEM_GAP : NOTE_GAP;
+    const std::vector<std::string> words = wrap(canvas, font, line.text.c_str(), width - indent, 1000);
+    for (size_t i = 0; i < words.size(); ++i) {
+      if (i > 0 || used == 0) gap = 0;
+      // A heading stays with the line under it.
+      const int needed = gap + step * (heading && i == 0 ? static_cast<int>(words.size()) + 1 : 1);
+      if (used > 0 && used + needed > (page == 0 ? first : rest)) {
+        ++page;
+        used = 0;
+        gap = 0;
+      }
+      used += gap;
+      if (page == draw) {
+        const int lineY = y + used;
+        const int middle = lineY + canvas.lineHeight(Font::Body) / 2;
+        if (i == 0 && box) checkbox(canvas, x, middle - CHECKBOX / 2, line.kind == 'x');
+        if (i == 0 && line.kind == '-') circle(canvas, x + NOTE_BULLET / 2 + 2, middle + 1, NOTE_BULLET, true);
+        canvas.text(font, x + indent, lineY, words[i].c_str());
+        if (line.kind == 'x') canvas.fill(x + indent, middle + 1, canvas.textWidth(font, words[i].c_str()), RULE);
+      }
+      used += step;
+    }
+    before = line.kind;
+  }
+  return page + 1;
+}
+
+}  // namespace
+
+int drawNotePage(Canvas& canvas, const Area& area, const leo::Note& note, int page) {
+  const int small = canvas.lineHeight(Font::Small);
+  const int width = area.w - 2 * MARGIN;
+  const int foot = small + 10;
+  const int headFirst = pageHeadHeight(canvas, width, note.title.c_str(), note.about.c_str());
+  const int headRest = 12 + small + 8;
+  const int first = area.h - headFirst - NOTE_GAP - foot;
+  const int rest = area.h - headRest - foot;
+
+  const int pages = flowNote(canvas, note, width, first, rest, -1, 0, 0);
+  page = std::max(0, std::min(page, pages - 1));
+  const int x = area.x + MARGIN;
+  if (page == 0) {
+    const Area body = drawPageHead(canvas, area, "Notes", note.title.c_str(), note.about.c_str());
+    if (note.lines.empty()) {
+      drawEmpty(canvas, body, "Nothing in it yet", "");
+      return pages;
+    }
+    flowNote(canvas, note, width, first, rest, page, x, body.y + NOTE_GAP);
+  } else {
+    dashLabel(canvas, x, area.y + 12, fit(canvas, Font::Small, note.title.c_str(), width - DASH_WIDTH - 8).c_str());
+    flowNote(canvas, note, width, first, rest, page, x, area.y + headRest);
+  }
+  if (pages > 1) {
+    char number[24];
+    snprintf(number, sizeof(number), "%d of %d", page + 1, pages);
+    canvas.text(Font::Small, area.x + (area.w - canvas.textWidth(Font::Small, number)) / 2, area.bottom() - small - 2,
+                number);
+  }
+  return pages;
 }
 
 void drawEmpty(Canvas& canvas, const Area& area, const char* title, const char* detail) {
@@ -511,13 +873,25 @@ void drawSleep(Canvas& canvas, const char* status, const char* note, const Row* 
   // The foot of the screen is kept for the status pill.
   area.h = canvas.height() - MASTHEAD_HEIGHT - STATUS_STRIP;
   area = drawNote(canvas, area, "Leo", note, 3);
-  area.y += 8;
-  area.h -= 8;
+  if (!note || note[0] == '\0') {
+    area.y += 8;
+    area.h -= 8;
+  }
   if (count > 0) {
     drawRows(canvas, area, rows, count, -1, 0);
   } else {
     drawEmpty(canvas, area, "All clear", "Nothing is open.");
   }
+  drawStatusPill(canvas, "Sleeping", false);
+}
+
+void drawPrivateSleep(Canvas& canvas, const char* status, const int battery) {
+  drawMasthead(canvas, status, battery);
+  Area area;
+  area.y = MASTHEAD_HEIGHT;
+  area.w = canvas.width();
+  area.h = canvas.height() - MASTHEAD_HEIGHT - STATUS_STRIP;
+  drawEmpty(canvas, area, "Closed", "Press the power button to open your list.");
   drawStatusPill(canvas, "Sleeping", false);
 }
 

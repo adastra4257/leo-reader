@@ -10,8 +10,10 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "CrossPointSettings.h"
 #include "LeoPhoneActivity.h"
 #include "MappedInputManager.h"
+#include "activities/reader/ReaderUtils.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "leo/GfxCanvas.h"
@@ -43,9 +45,14 @@ void LeoActivity::onEnter() {
 void LeoActivity::edit(const std::function<void()>& change) {
   RenderLock lock(*this);
   change();
-  // The rows point into `items`, and `items` copies from the model. Drop both
+  // The rows and tiles point into `items`, and `items` copies from the model. Drop them
   // under the same lock; rebuild() makes them again.
+  dropRows();
+}
+
+void LeoActivity::dropRows() {
   rows.clear();
+  tiles.clear();
   items.clear();
 }
 
@@ -61,12 +68,20 @@ void LeoActivity::reload() {
   leo::Routine loadedRoutine;
   const bool hasLoadedRoutine = leostore::openRoutine(loadedRoutine);
   const bool darkNow = leostore::darkMode();
+  const bool hiddenNow = leostore::privateSleep();
+  std::vector<leostore::AppEntry> loadedApps;
+  leostore::listApps(loadedApps);
+  std::vector<leostore::NoteEntry> loadedNotes;
+  leostore::listNotes(loadedNotes);
   // Open on the part of the routine that fits the hour.
   const int part = hasLoadedRoutine ? leo::partForNow(loadedRoutine, now, leostore::hourNow()) : -1;
   edit([&] {
     routine = std::move(loadedRoutine);
     hasRoutine = hasLoadedRoutine;
     dark = darkNow;
+    hiddenAsleep = hiddenNow;
+    apps = std::move(loadedApps);
+    notes = std::move(loadedNotes);
     if (part >= 0) routinePart = part;
     today = now;
     tasks = std::move(loaded);
@@ -209,6 +224,46 @@ void LeoActivity::buildList() {
   items.push_back(std::move(add));
 }
 
+void LeoActivity::buildNotes() {
+  heading = "Notes";
+  headingLabel.clear();
+  for (size_t i = 0; i < notes.size(); ++i) {
+    Item item;
+    item.what = What::Note;
+    item.index = static_cast<int>(i);
+    item.kind = leoui::RowKind::Action;
+    item.text = notes[i].title;
+    item.detail = notes[i].first;
+    // The day it changed. A longer line about it is on its page.
+    if (notes[i].about.size() <= 8) item.value = notes[i].about;
+    items.push_back(std::move(item));
+  }
+}
+
+void LeoActivity::buildCalendar() {
+  heading = "Calendar";
+  headingLabel = events.empty() ? "" : "As your phone had it at the last sync";
+  dayNames.clear();
+  // The rows point at these: they must not move once the first is in.
+  dayNames.reserve(events.size());
+  leo::Day day = leo::NO_DATE;
+  for (const leo::CalendarEvent& event : events) {
+    Item item;
+    item.kind = leoui::RowKind::Action;
+    item.text = event.title;
+    item.value = leo::eventTime(event);
+    if (event.day != day) {
+      day = event.day;
+      char date[16];
+      leo::formatLongDate(day, date, sizeof(date));
+      const char* near = today == leo::NO_DATE ? "" : day == today ? "Today, " : day == today + 1 ? "Tomorrow, " : "";
+      dayNames.push_back(std::string(near) + date);
+      item.section = dayNames.back().c_str();
+    }
+    items.push_back(std::move(item));
+  }
+}
+
 void LeoActivity::buildRoutine() {
   heading.clear();
   headingLabel.clear();
@@ -279,18 +334,68 @@ void LeoActivity::buildTrain() {
   items.push_back(std::move(finish));
 }
 
-void LeoActivity::buildSystem() {
+void LeoActivity::buildApps() {
   Item phoneSync;
   phoneSync.what = What::PhoneSync;
   phoneSync.kind = leoui::RowKind::Action;
-  phoneSync.section = "Phone";
-  phoneSync.text = "Sync with phone";
-  phoneSync.detail = "Over Bluetooth, with the Leo app";
+  phoneSync.icon = leoui::Icon::Sync;
+  phoneSync.text = "Sync";
+  phoneSync.detail = "With Leo on your phone, by Bluetooth";
   items.push_back(std::move(phoneSync));
+
+  Item books;
+  books.what = What::Books;
+  books.kind = leoui::RowKind::Action;
+  books.icon = leoui::Icon::Books;
+  books.text = "Books";
+  books.detail = "Read, with CrossPoint";
+  items.push_back(std::move(books));
+
+  // Always here, notes or none: its page says where they come from.
+  Item noteList;
+  noteList.what = What::Notes;
+  noteList.kind = leoui::RowKind::Action;
+  noteList.icon = leoui::Icon::Note;
+  noteList.text = "Notes";
+  noteList.detail = "What Leo wrote up on your phone";
+  items.push_back(std::move(noteList));
+
+  Item calendar;
+  calendar.what = What::Calendar;
+  calendar.kind = leoui::RowKind::Action;
+  calendar.icon = leoui::Icon::Calendar;
+  calendar.text = "Calendar";
+  calendar.detail = "The next two weeks, from your phone";
+  items.push_back(std::move(calendar));
+
+  for (size_t i = 0; i < apps.size(); ++i) {
+    Item app;
+    app.what = What::App;
+    app.index = static_cast<int>(i);
+    app.kind = leoui::RowKind::Action;
+    app.icon = leoui::iconNamed(apps[i].icon.c_str());
+    app.text = apps[i].title;
+    app.detail = apps[i].about;
+    items.push_back(std::move(app));
+  }
+
+  Item settings;
+  settings.what = What::Settings;
+  settings.kind = leoui::RowKind::Action;
+  settings.icon = leoui::Icon::Settings;
+  settings.text = "Settings";
+  settings.detail = "Pairing, appearance, versions";
+  items.push_back(std::move(settings));
+}
+
+void LeoActivity::buildSettings() {
+  heading = "Settings";
+  headingLabel.clear();
 
   Item phonePair;
   phonePair.what = What::PhonePair;
   phonePair.kind = leoui::RowKind::Action;
+  phonePair.section = "Phone";
   phonePair.text = "Pair with phone";
   phonePair.detail = "Once, so the app may sync with this reader";
   items.push_back(std::move(phonePair));
@@ -303,12 +408,12 @@ void LeoActivity::buildSystem() {
   appearance.section = "Reader";
   items.push_back(std::move(appearance));
 
-  Item books;
-  books.what = What::Books;
-  books.kind = leoui::RowKind::Action;
-  books.text = "Books";
-  books.detail = "The CrossPoint reader";
-  items.push_back(std::move(books));
+  Item asleep;
+  asleep.what = What::SleepScreen;
+  asleep.kind = leoui::RowKind::Action;
+  asleep.text = "While asleep";
+  asleep.value = hiddenAsleep ? "Show nothing" : "Show the list";
+  items.push_back(std::move(asleep));
 
   Item revision;
   revision.kind = leoui::RowKind::Action;
@@ -326,11 +431,71 @@ void LeoActivity::buildSystem() {
   items.push_back(std::move(firmware));
 }
 
+void LeoActivity::buildSheet() {
+  heading = sheet.title;
+  headingLabel = sheet.about;
+  // The rows point at the sheet's strings, which outlive them: the sheet
+  // changes only in openPage, which clears the rows first.
+  for (const leo::AppRow& line : sheet.rows) {
+    Item item;
+    item.kind = leoui::RowKind::Action;
+    item.text = line.text;
+    item.detail = line.detail;
+    // A long value has no room at the right: the text wraps when selected.
+    if (line.value.size() <= 20) {
+      item.value = line.value;
+    } else {
+      item.text += ": " + line.value;
+    }
+    item.section = line.section.empty() ? nullptr : line.section.c_str();
+    items.push_back(std::move(item));
+  }
+}
+
+// Opens a page inside the Apps tab, or goes back to its list. `index`
+// is into `apps` for a sheet, into `notes` for a note.
+void LeoActivity::openPage(const Page next, const int index) {
+  leo::AppSheet loaded;
+  leo::Note loadedNote;
+  std::vector<leo::CalendarEvent> loadedEvents;
+  if (next == Page::Calendar) leostore::openCalendar(loadedEvents);
+  if (next == Page::Sheet) {
+    if (index < 0 || index >= static_cast<int>(apps.size()) || !leostore::openApp(apps[index].id, loaded)) {
+      showNotice("That app could not be opened. Sync with phone to bring it back.");
+      return;
+    }
+  }
+  if (next == Page::Note) {
+    if (index < 0 || index >= static_cast<int>(notes.size()) || !leostore::openNote(notes[index].index, loadedNote)) {
+      showNotice("That note could not be opened. Check the SD card.");
+      return;
+    }
+  }
+  // Back from a note: the list of notes stays where it was.
+  const bool backToNotes = page == Page::Note && next == Page::Notes;
+  {
+    RenderLock lock(*this);
+    dropRows();
+    sheet = std::move(loaded);
+    openedNote = std::move(loadedNote);
+    events = std::move(loadedEvents);
+    page = next;
+    if (next != Page::Note && !backToNotes) {
+      selected[TABS] = 0;
+      top[TABS].store(0);
+    }
+    selected[NOTE_SLOT] = 0;
+    notePages.store(1);
+    if (next == Page::Note) pagesUntilClean = SETTINGS.getRefreshFrequency();
+  }
+  rebuild();
+  requestUpdate();
+}
+
 void LeoActivity::rebuild() {
   RenderLock lock(*this);
   leo::buildView(tasks, today, view);
-  items.clear();
-  rows.clear();
+  dropRows();
   switch (tab) {
     case Tab::Today:
       buildToday();
@@ -344,9 +509,21 @@ void LeoActivity::rebuild() {
     case Tab::Train:
       buildTrain();
       break;
-    case Tab::System:
+    case Tab::Apps:
     default:
-      buildSystem();
+      if (page == Page::Settings) {
+        buildSettings();
+      } else if (page == Page::Sheet) {
+        buildSheet();
+      } else if (page == Page::Notes) {
+        buildNotes();
+      } else if (page == Page::Calendar) {
+        buildCalendar();
+      } else if (page == Page::Note) {
+        // Drawn as text, not rows.
+      } else {
+        buildApps();
+      }
       break;
   }
 
@@ -369,6 +546,16 @@ void LeoActivity::rebuild() {
     }
     rows.push_back(row);
   }
+  if (tab == Tab::Apps && page == Page::List) {
+    tiles.reserve(items.size());
+    for (const Item& item : items) {
+      leoui::Tile tile;
+      tile.label = item.text.c_str();
+      tile.detail = item.detail.empty() ? nullptr : item.detail.c_str();
+      tile.icon = item.icon;
+      tiles.push_back(tile);
+    }
+  }
 
   char date[16];
   leo::formatLongDate(today, date, sizeof(date));
@@ -378,7 +565,8 @@ void LeoActivity::rebuild() {
            : date[0] != '\0'                        ? date
                                                     : "Clock not set");
 
-  int& current = selected[tabIndex(tab)];
+  if (noteOpen()) return;  // its slot is a page number
+  int& current = selected[slot()];
   const int count = static_cast<int>(items.size());
   current = count == 0 ? 0 : std::max(0, std::min(current, count - 1));
 }
@@ -386,11 +574,22 @@ void LeoActivity::rebuild() {
 // --- input -------------------------------------------------------------------
 
 void LeoActivity::moveSelection(const int delta) {
+  if (noteOpen()) {
+    // Pages turn one way or the other and stop at the ends.
+    const int next = std::max(0, std::min(selected[NOTE_SLOT] + delta, notePages.load() - 1));
+    if (next == selected[NOTE_SLOT]) return;
+    {
+      RenderLock lock(*this);
+      selected[NOTE_SLOT] = next;
+    }
+    requestUpdate();
+    return;
+  }
   const int count = static_cast<int>(items.size());
   if (count == 0) return;
   {
     RenderLock lock(*this);
-    int& current = selected[tabIndex(tab)];
+    int& current = selected[slot()];
     current = (current + delta + count) % count;
   }
   requestUpdate();
@@ -402,8 +601,8 @@ void LeoActivity::switchTab(const int delta) {
     do {
       tab = static_cast<Tab>((tabIndex(tab) + delta + TABS) % TABS);
     } while (!tabShown(tab));
-    rows.clear();
-    items.clear();
+    dropRows();
+    page = Page::List;
   }
   rebuild();
   requestUpdate();
@@ -431,13 +630,17 @@ void LeoActivity::loop() {
   }
   // Leo is the root screen: Back returns to the Today tab and its first move.
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    // An open page closes first: a note to the notes, the rest to the apps.
+    if (pageOpen()) {
+      openPage(noteOpen() ? Page::Notes : Page::List, -1);
+      return;
+    }
     if (tab != Tab::Today || selected[0] != 0) {
       {
         RenderLock lock(*this);
         tab = Tab::Today;
         selected[0] = 0;
-        rows.clear();
-        items.clear();
+        dropRows();
       }
       rebuild();
       requestUpdate();
@@ -449,7 +652,7 @@ void LeoActivity::loop() {
 }
 
 void LeoActivity::activate() {
-  const int current = selected[tabIndex(tab)];
+  const int current = selected[slot()];
   if (popup.isActive() || current < 0 || current >= static_cast<int>(items.size())) return;
   const What what = items[current].what;
   const int index = items[current].index;
@@ -467,8 +670,7 @@ void LeoActivity::activate() {
         routinePart = index;
         // Land on the first item, past the row of parts.
         selected[tabIndex(Tab::Routine)] = 1;
-        rows.clear();
-        items.clear();
+        dropRows();
       }
       rebuild();
       requestUpdate();
@@ -478,8 +680,7 @@ void LeoActivity::activate() {
       {
         RenderLock lock(*this);
         tab = Tab::Train;
-        rows.clear();
-        items.clear();
+        dropRows();
       }
       rebuild();
       requestUpdate();
@@ -498,6 +699,17 @@ void LeoActivity::activate() {
         break;
       }
       edit([&] { dark = wanted; });
+      rebuild();
+      requestUpdate();
+      break;
+    }
+    case What::SleepScreen: {
+      const bool wanted = !hiddenAsleep;
+      if (!leostore::setPrivateSleep(wanted)) {
+        showNotice("Could not save. Check the SD card.");
+        break;
+      }
+      edit([&] { hiddenAsleep = wanted; });
       rebuild();
       requestUpdate();
       break;
@@ -525,13 +737,28 @@ void LeoActivity::activate() {
     case What::Books:
       activityManager.goHome();
       break;
+    case What::Notes:
+      openPage(Page::Notes, -1);
+      break;
+    case What::Note:
+      openPage(Page::Note, index);
+      break;
+    case What::Calendar:
+      openPage(Page::Calendar, -1);
+      break;
+    case What::App:
+      openPage(Page::Sheet, index);
+      break;
+    case What::Settings:
+      openPage(Page::Settings, -1);
+      break;
     case What::Info:
       break;
   }
 }
 
 void LeoActivity::openActions() {
-  const int current = selected[tabIndex(tab)];
+  const int current = selected[slot()];
   if (popup.isActive() || current < 0 || current >= static_cast<int>(items.size())) return;
   if (items[current].what == What::Task) showTaskActions(items[current].index);
   if (items[current].what == What::Exercise) showLoadOptions(items[current].index);
@@ -796,7 +1023,7 @@ void LeoActivity::finishSession() {
 
 void LeoActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const int current = tabIndex(tab);
+  const int current = slot();
 
   renderer.clearScreen();
   GfxCanvas canvas(renderer);
@@ -811,10 +1038,18 @@ void LeoActivity::render(RenderLock&&) {
   bool showRows = true;
   if (tab == Tab::Today) {
     area = leoui::drawNote(canvas, area, "Leo", note.c_str(), 3);
+    if (note.empty()) {
+      // With no line from Leo the card comes first: keep it off the tab strip.
+      area.y += 14;
+      area.h -= 14;
+    }
     if (rows.empty()) {
       leoui::drawEmpty(canvas, area, "All clear", "Nothing is open. Add a task from the To-do tab.");
       showRows = false;
     }
+  } else if (noteOpen()) {
+    notePages.store(leoui::drawNotePage(canvas, area, openedNote, selected[NOTE_SLOT]));
+    showRows = false;
   } else if (tab == Tab::Routine) {
     if (rows.empty()) {
       leoui::drawEmpty(canvas, area, "No routine yet",
@@ -826,15 +1061,33 @@ void LeoActivity::render(RenderLock&&) {
     }
   } else if (tab == Tab::Train) {
     if (!hasProgram) {
-      leoui::drawEmpty(canvas, area, "No routine yet",
-                       "Sync with phone to load your training plan.");
+      leoui::drawEmpty(canvas, area, "No plan yet", "Sync with phone to load your training plan.");
       showRows = false;
     } else {
       area = leoui::drawHeading(canvas, area, heading.c_str(), headingLabel.c_str(),
                                 today == leo::NO_DATE ? nullptr : headingWeek.data());
     }
+  } else if (tab == Tab::Apps && page != Page::List) {
+    area = leoui::drawPageHead(canvas, area, "Apps", heading.c_str(), headingLabel.c_str());
+    if (rows.empty()) {
+      if (page == Page::Notes) {
+        leoui::drawEmpty(canvas, area, "No notes yet", "Sync with the Leo app, 1.7.0 or later, to bring yours here.");
+      } else if (page == Page::Calendar) {
+        leoui::drawEmpty(canvas, area, "Nothing coming up",
+                         "If your phone has events, let the Leo app read your calendars, then sync.");
+      } else {
+        leoui::drawEmpty(canvas, area, "Nothing here yet",
+                         "Add rows to it in the Leo app, on the Work tab, then sync.");
+      }
+      showRows = false;
+    }
   }
-  if (showRows && !rows.empty()) {
+  if (tab == Tab::Apps && page == Page::List && !tiles.empty()) {
+    const leoui::RowsResult drawn = leoui::drawTiles(canvas, area, tiles.data(), static_cast<int>(tiles.size()),
+                                                     selected[current], top[current].load());
+    top[current].store(drawn.top);
+    visibleRows.store(drawn.visible);
+  } else if (showRows && !rows.empty()) {
     const leoui::RowsResult drawn = leoui::drawRows(canvas, area, rows.data(), static_cast<int>(rows.size()),
                                                     selected[current], top[current].load());
     top[current].store(drawn.top);
@@ -845,20 +1098,27 @@ void LeoActivity::render(RenderLock&&) {
                         ? items[selected[current]].what
                         : What::Info;
   const char* confirm = what == What::Task || what == What::Exercise || what == What::RoutineItem ? "Done"
-                        : what == What::RoutineSwitch || what == What::Appearance                 ? "Change"
-                        : what == What::Info                                                      ? ""
-                                                                                                  : "Open";
+                        : what == What::RoutineSwitch || what == What::Appearance || what == What::SleepScreen
+                            ? "Change"
+                        : what == What::Info ? ""
+                                             : "Open";
   if (popup.isActive()) {
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     popup.render(renderer);
   } else {
-    const auto labels = mappedInput.mapLabels("Today", confirm, "< Tab", "Tab >");
+    const char* back = !pageOpen() ? "Today" : noteOpen() ? "Notes" : "Apps";
+    const auto labels = mappedInput.mapLabels(back, confirm, "< Tab", "Tab >");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
   // Dark mode: the finished frame, popup and hints included, white on black.
   if (dark) renderer.invertScreen();
 
+  if (noteOpen() && !cleanFirstPaint) {
+    // A note is read page after page, like a book: clean the screen as often.
+    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilClean);
+    return;
+  }
   renderer.displayBuffer(cleanFirstPaint ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   cleanFirstPaint = false;
 }

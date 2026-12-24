@@ -3,6 +3,9 @@ add_executable(LeoStoreTest
   ${REPO_ROOT}/src/leo/LeoStore.cpp
   ${REPO_ROOT}/lib/Leo/LeoTodo.cpp
   ${REPO_ROOT}/lib/Leo/LeoTrain.cpp
+  ${REPO_ROOT}/lib/Leo/LeoApps.cpp
+  ${REPO_ROOT}/lib/Leo/LeoNotes.cpp
+  ${REPO_ROOT}/lib/Leo/LeoCalendar.cpp
   ${REPO_ROOT}/lib/Leo/LeoRoutine.cpp
 )
 

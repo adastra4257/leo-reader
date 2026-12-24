@@ -6,7 +6,9 @@
 #include <TrustedTime.h>
 #include <sys/time.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 
 using leo::Task;
@@ -27,13 +29,17 @@ bool readWhole(const char* path, const size_t cap, std::string& out) {
   return Storage.readFileToString("LEO", std::string(path), cap, out);
 }
 
-bool writeWhole(const char* path, const std::string& content) {
+bool writeWhole(const char* path, const char* data, const size_t size) {
   HalFile file;
   if (!Storage.openFileForWrite("LEO", path, file)) return false;
-  const size_t written = file.write(content.data(), content.size());
+  const size_t written = file.write(data, size);
   file.flush();
   const bool closed = file.close();
-  return written == content.size() && closed;
+  return written == size && closed;
+}
+
+bool writeWhole(const char* path, const std::string& content) {
+  return writeWhole(path, content.data(), content.size());
 }
 
 bool appendTo(const char* path, const std::string& content) {
@@ -45,6 +51,72 @@ bool appendTo(const char* path, const std::string& content) {
   file.flush();
   const bool closed = file.close();
   return written == content.size() && closed;
+}
+
+std::string appPath(const std::string& id) { return std::string(APPS_DIR) + "/" + id + ".txt"; }
+
+// Ids of the app files on the card: "<id>.txt" with a valid id.
+void appIds(std::vector<std::string>& out) {
+  out.clear();
+  if (!Storage.ready() || !Storage.exists(APPS_DIR)) return;
+  auto dir = Storage.open(APPS_DIR);
+  if (!dir || !dir.isDirectory()) return;
+  char name[leo::MAX_APP_ID_BYTES + 8];
+  for (auto file = dir.openNextFile(); file && out.size() < leo::MAX_APPS; file = dir.openNextFile()) {
+    if (file.isDirectory()) continue;
+    name[0] = '\0';
+    file.getName(name, sizeof(name));
+    const size_t length = strlen(name);
+    if (length <= 4 || strcmp(name + length - 4, ".txt") != 0) continue;
+    std::string id(name, length - 4);
+    if (leo::validAppId(id)) out.push_back(std::move(id));
+  }
+  dir.close();
+}
+
+// Makes the card's apps exactly `apps`, found in `raw`. Best effort: a file that cannot be
+// written is logged and the rest go on.
+void replaceApps(const std::string& raw, const std::vector<leo::AppFile>& apps) {
+  std::vector<std::string> onCard;
+  appIds(onCard);
+  for (const std::string& id : onCard) {
+    const bool kept = std::any_of(apps.begin(), apps.end(), [&](const leo::AppFile& app) { return app.id == id; });
+    if (!kept) Storage.remove(appPath(id).c_str());
+  }
+  if (apps.empty()) return;
+  Storage.ensureDirectoryExists(APPS_DIR);
+  for (const leo::AppFile& app : apps) {
+    if (!writeWhole(appPath(app.id).c_str(), raw.data() + app.text.at, app.text.size)) {
+      LOG_ERR("LEO", "Could not write app %s", app.id.c_str());
+    }
+  }
+}
+
+// Notes are kept by their place in the list the phone sent: 01.txt is the first.
+std::string notePath(const size_t index) {
+  char path[40];
+  snprintf(path, sizeof(path), "%s/%02u.txt", NOTES_DIR, static_cast<unsigned>(index + 1));
+  return path;
+}
+
+// Makes the card's notes exactly the ones in `raw`. The key goes first and
+// comes back last: cut off in between, the next sync brings the notes again.
+void replaceNotes(const std::string& raw, const std::string& key, const std::vector<leo::Span>& notes) {
+  Storage.remove(NOTES_KEY_PATH);
+  if (!notes.empty()) Storage.ensureDirectoryExists(NOTES_DIR);
+  // From the last down: 01.txt with no key is how an unfinished set is known.
+  for (size_t i = leo::MAX_NOTES; i > notes.size(); --i) {
+    const std::string path = notePath(i - 1);
+    if (Storage.exists(path.c_str())) Storage.remove(path.c_str());
+  }
+  bool whole = true;
+  for (size_t i = 0; i < notes.size(); ++i) {
+    if (!writeWhole(notePath(i).c_str(), raw.data() + notes[i].at, notes[i].size)) {
+      LOG_ERR("LEO", "Could not write note %u", static_cast<unsigned>(i + 1));
+      whole = false;
+    }
+  }
+  if (whole) writeWhole(NOTES_KEY_PATH, key + "\n");
 }
 
 // Reads todo.txt. When it is missing, a save was interrupted between its two
@@ -95,16 +167,27 @@ int hourNow() {
   return local.tm_hour;
 }
 
-bool darkMode() {
+namespace {
+
+bool uiHas(const char* setting) {
   std::string text;
-  return Storage.ready() && readWhole(UI_PATH, 64, text) && text.find("dark=1") != std::string::npos;
+  return Storage.ready() && readWhole(UI_PATH, 64, text) && text.find(setting) != std::string::npos;
 }
 
-bool setDarkMode(const bool dark) {
+// Both settings are written each time: the file is short, and one must not lose the other.
+bool saveUi(const bool dark, const bool hidden) {
   if (!Storage.ready()) return false;
   Storage.ensureDirectoryExists(DIR);
-  return writeWhole(UI_PATH, dark ? "dark=1\n" : "dark=0\n");
+  return writeWhole(UI_PATH, std::string(dark ? "dark=1\n" : "dark=0\n") + (hidden ? "sleep=private\n" : ""));
 }
+
+}  // namespace
+
+bool darkMode() { return uiHas("dark=1"); }
+bool setDarkMode(const bool dark) { return saveUi(dark, privateSleep()); }
+
+bool privateSleep() { return uiHas("sleep=private"); }
+bool setPrivateSleep(const bool hidden) { return saveUi(darkMode(), hidden); }
 
 bool saveToken(const std::string& token) {
   if (!Storage.ready() || token.empty()) return false;
@@ -298,6 +381,26 @@ bool readForUpload(std::string& content) {
   if (open(tasks, rev) != Status::Ok) return false;
   content = leo::serializeFile(tasks, rev);
 
+  // Which notes are here, so the phone sends them only when they changed.
+  std::string notesKey;
+  if (!readWhole(NOTES_KEY_PATH, 32, notesKey) || notesKey.empty()) notesKey = "0\n";
+  // A set that did not arrive whole has no key: ask for it even if it was the last one.
+  if (notesKey == "0\n" && Storage.exists(notePath(0).c_str())) notesKey = "none\n";
+  content += "#notes " + notesKey;
+  if (content.back() != '\n') content += '\n';
+
+  // Which calendar is here, the same way. A file cut short has no key.
+  std::string calendarKey = "0";
+  if (Storage.exists(CALENDAR_PATH)) {
+    std::string block;
+    std::vector<leo::CalendarEvent> events;
+    if (!readWhole(CALENDAR_PATH, leo::MAX_CALENDAR_BYTES, block) ||
+        !leo::parseCalendar(block, leo::NO_DATE, calendarKey, events)) {
+      calendarKey = "none";
+    }
+  }
+  content += "#cal " + calendarKey + "\n";
+
   // What was ticked on the routine, today and on days not yet reported.
   std::string routineLines;
   readWhole(ROUTINE_LOG_PATH, 4096, routineLines);
@@ -337,7 +440,38 @@ bool readForUpload(std::string& content) {
   return true;
 }
 
-bool applySync(const leo::SyncReply& reply, const std::string& raw) {
+bool applySync(const leo::SyncReply& reply, std::string raw) {
+  // The notes, calendar and apps first: they stand apart from the list, can be most of
+  // the reply, and the steps after this copy what is left of it.
+  {
+    const leo::FoundNotes found = leo::findNotes(raw);
+    if (found.state == leo::NotesBlock::Ok) {
+      replaceNotes(raw, found.key, found.notes);
+      raw.erase(found.block.at, found.block.size);
+    }
+  }
+  {
+    const leo::FoundCalendar found = leo::findCalendar(raw);
+    if (found.state == leo::CalendarBlock::Ok) {
+      if (found.key == "0") {
+        Storage.remove(CALENDAR_PATH);
+      } else if (!writeWhole(CALENDAR_PATH, raw.data() + found.block.at, found.block.size)) {
+        LOG_ERR("LEO", "Could not write calendar.txt");
+      }
+      raw.erase(found.block.at, found.block.size);
+    }
+  }
+  {
+    // With no apps block (an older app) or a broken one, the card's stay.
+    const leo::FoundApps found = leo::findApps(raw);
+    if (found.state == leo::AppsBlock::Ok) {
+      replaceApps(raw, found.apps);
+      raw.erase(found.block.at, found.block.size);
+    }
+  }
+  // A copy of the right size: shrink_to_fit does nothing without exceptions.
+  std::string(raw.data(), raw.size()).swap(raw);
+
   if (!save(reply.tasks, reply.rev)) return false;
 
   // The server has now recorded every session in the log (it answered the
@@ -371,6 +505,60 @@ bool applySync(const leo::SyncReply& reply, const std::string& raw) {
     LOG_ERR("LEO", "Could not write note.txt");
   }
   setClock(reply.time);
+  return true;
+}
+
+void listApps(std::vector<AppEntry>& out) {
+  out.clear();
+  std::vector<std::string> ids;
+  appIds(ids);
+  for (const std::string& id : ids) {
+    std::string text;
+    if (!readWhole(appPath(id).c_str(), leo::MAX_APP_BYTES, text)) continue;
+    AppEntry entry;
+    entry.id = id;
+    leo::parseSheetHead(text, id.c_str(), entry.title, entry.about, entry.icon);
+    out.push_back(std::move(entry));
+  }
+  std::sort(out.begin(), out.end(), [](const AppEntry& a, const AppEntry& b) { return a.title < b.title; });
+}
+
+bool openApp(const std::string& id, leo::AppSheet& out) {
+  std::string text;
+  if (!leo::validAppId(id) || !Storage.ready() || !readWhole(appPath(id).c_str(), leo::MAX_APP_BYTES, text)) {
+    return false;
+  }
+  leo::parseSheet(text, id.c_str(), out);
+  return true;
+}
+
+void listNotes(std::vector<NoteEntry>& out) {
+  out.clear();
+  if (!Storage.ready()) return;
+  for (size_t i = 0; i < leo::MAX_NOTES; ++i) {
+    std::string text;
+    if (!readWhole(notePath(i).c_str(), leo::MAX_NOTE_BYTES, text)) continue;
+    NoteEntry entry;
+    entry.index = i;
+    leo::parseNoteHead(text, entry.title, entry.about, entry.first);
+    out.push_back(std::move(entry));
+  }
+}
+
+bool openCalendar(std::vector<leo::CalendarEvent>& out) {
+  out.clear();
+  std::string text;
+  std::string key;
+  return Storage.ready() && readWhole(CALENDAR_PATH, leo::MAX_CALENDAR_BYTES, text) &&
+         leo::parseCalendar(text, today(), key, out);
+}
+
+bool openNote(const size_t index, leo::Note& out) {
+  std::string text;
+  if (index >= leo::MAX_NOTES || !Storage.ready() || !readWhole(notePath(index).c_str(), leo::MAX_NOTE_BYTES, text)) {
+    return false;
+  }
+  leo::parseNote(text, out);
   return true;
 }
 

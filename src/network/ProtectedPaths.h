@@ -13,10 +13,13 @@
 // Leo: /leo/config.txt holds the token the reader shares with the person's
 // phone (src/leo/LeoStore.h); anyone who reads it can sign syncs as either
 // side, and anyone who writes it can swap it. Bluetooth pairing writes it.
+// /leo/notes holds the person's notes and /leo/calendar.txt their coming days,
+// which only the phone sends.
 namespace protectedpaths {
 
-inline constexpr const char* SENSITIVE_FILES[] = {"/.crosspoint/wifi.json", "/.crosspoint/opds.json",
-                                                  "/.crosspoint/koreader.json", "/leo/config.txt"};
+inline constexpr const char* SENSITIVE_FILES[] = {
+    "/.crosspoint/wifi.json", "/.crosspoint/opds.json", "/.crosspoint/koreader.json", "/leo/config.txt", "/leo/notes",
+    "/leo/calendar"};
 
 // SdFat also opens a name by its generated 8.3 alias (".crosspoint" is
 // CROSSP~1), which no spelling check can map back to the long name.

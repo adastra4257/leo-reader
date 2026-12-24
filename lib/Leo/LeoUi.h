@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "LeoCanvas.h"
+#include "LeoNotes.h"
 #include "LeoTodo.h"
 
 // How Leo's screens look. Everything is drawn here, against leoui::Canvas, so
@@ -24,7 +25,7 @@ struct Area {
   int right() const { return x + w; }
 };
 
-enum class Tab : uint8_t { Today, List, Routine, Train, System, Count };
+enum class Tab : uint8_t { Today, List, Routine, Train, Apps, Count };
 
 struct Frame {
   Tab tab = Tab::Today;
@@ -91,6 +92,38 @@ Area drawNote(Canvas& canvas, const Area& area, const char* label, const char* t
 //   small dot      later this week              dash  not planned that day
 Area drawHeading(Canvas& canvas, const Area& area, const char* title, const char* label, const leo::DayMark* week);
 
+// What a tile on the Apps tab shows. An app names its icon in its file
+// ("@ target"); one that names none shows the first letter of its title.
+enum class Icon : uint8_t { Letter, Sync, Books, Settings, Target, Plan, List, Calc, Note, Calendar };
+
+// The icon an app's file names, or Letter for a name that is not known.
+Icon iconNamed(const char* name);
+
+struct Tile {
+  const char* label = "";
+  // One line under the grid while the tile is selected. nullptr for none.
+  const char* detail = nullptr;
+  Icon icon = Icon::Letter;
+};
+
+// Draws tiles three to a row from row `top`, first moving `top` so the
+// selected tile is on screen: each a rounded box holding its icon, its label
+// underneath. The selected tile is solid black. Its label and detail are
+// written in full at the foot of the area.
+RowsResult drawTiles(Canvas& canvas, const Area& area, const Tile* tiles, int count, int selected, int top);
+
+// The head of a page opened from a tab: a dash label saying where it came
+// from ("Apps"), the page's title on up to two lines, and up to two lines about
+// it. Returns the
+// area below it.
+Area drawPageHead(Canvas& canvas, const Area& area, const char* from, const char* title, const char* about);
+
+// One page of a note, in running text. The first page opens with its head;
+// later ones with a small line saying which note this is. The page number
+// stands at the foot when there is more than one. A `page` past the end shows
+// the last. Returns how many pages the note has.
+int drawNotePage(Canvas& canvas, const Area& area, const leo::Note& note, int page);
+
 // A screen with no tabs: the masthead, then a centered message. For progress
 // and result screens (syncing, setting the clock).
 void drawMessage(Canvas& canvas, const char* status, const char* title, const char* detail, int footerHeight,
@@ -102,6 +135,10 @@ void drawEmpty(Canvas& canvas, const Area& area, const char* title, const char* 
 // The sleep screen: masthead, note, the first move as a card, then as many
 // rows as fit. `rows[0]` is the first move.
 void drawSleep(Canvas& canvas, const char* status, const char* note, const Row* rows, int count, int battery = -1);
+
+// The sleep screen of someone who keeps their list to themselves: the
+// masthead and a line saying how to see it, nothing from the list.
+void drawPrivateSleep(Canvas& canvas, const char* status, int battery = -1);
 
 // The status pill at the foot of the sleep screen: "Sleeping" while asleep,
 // "Booting..." while starting. Clears its strip first, so one can replace the

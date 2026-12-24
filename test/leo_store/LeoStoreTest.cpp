@@ -64,7 +64,20 @@ bool HalStorage::openFileForWrite(const char*, const char* path, HalFile& file) 
   file = HalFile(path, true, ok);
   return ok;
 }
+HalFile HalFile::folder(const std::string& path) {
+  HalFile dir(path, false, true);
+  dir.directory_ = true;
+  const std::string prefix = path + "/";
+  for (const auto& entry : card().files) {
+    if (entry.first.compare(0, prefix.size(), prefix) == 0 &&
+        entry.first.find('/', prefix.size()) == std::string::npos) {
+      dir.children_.push_back(entry.first);
+    }
+  }
+  return dir;
+}
 HalFile HalStorage::open(const char* path, const int flags) {
+  if (card().mounted && card().dirs.count(path) > 0) return HalFile::folder(path);
   if (!card().mounted || card().failOpenForWrite == path) return HalFile(path, true, false);
   if (!(flags & O_APPEND)) card().files[path].clear();
   card().files[path];
@@ -600,6 +613,171 @@ TEST_F(LeoStoreTest, AppearanceIsRemembered) {
   EXPECT_FALSE(leostore::darkMode());
   ASSERT_TRUE(leostore::setDarkMode(true));
   EXPECT_TRUE(leostore::darkMode());
+  // The sleep screen shows the list until told not to, and neither setting undoes the other.
+  EXPECT_FALSE(leostore::privateSleep());
+  ASSERT_TRUE(leostore::setPrivateSleep(true));
+  EXPECT_TRUE(leostore::privateSleep());
+  EXPECT_TRUE(leostore::darkMode());
   ASSERT_TRUE(leostore::setDarkMode(false));
   EXPECT_FALSE(leostore::darkMode());
+  EXPECT_TRUE(leostore::privateSleep());
+  ASSERT_TRUE(leostore::setPrivateSleep(false));
+  EXPECT_FALSE(leostore::privateSleep());
+}
+
+// --- apps ---------------------------------------------------------------------
+
+TEST_F(LeoStoreTest, TheAppsOnTheCardAreThePhonesAfterASync) {
+  const std::string head = "leo-sync 1\nrev 2\ntime 0\nnote \ntasks 0\nend\n";
+  leo::SyncReply reply;
+  std::string raw =
+      head + "apps 2\napp scope 3\n# Scope dial-in\n> .308\n300 yd = 19 clicks\napp jobs 1\n# Job plan\nendapps\n";
+  ASSERT_TRUE(leo::parseSyncReply(raw, reply));
+  ASSERT_TRUE(leostore::applySync(reply, raw));
+
+  std::vector<leostore::AppEntry> apps;
+  leostore::listApps(apps);
+  ASSERT_EQ(apps.size(), 2u);
+  EXPECT_EQ(apps[0].title, "Job plan");
+  EXPECT_EQ(apps[1].id, "scope");
+  EXPECT_EQ(apps[1].about, ".308");
+  leo::AppSheet sheet;
+  ASSERT_TRUE(leostore::openApp("scope", sheet));
+  ASSERT_EQ(sheet.rows.size(), 1u);
+  EXPECT_EQ(sheet.rows[0].value, "19 clicks");
+  EXPECT_FALSE(leostore::openApp("../todo", sheet));
+
+  // A reply with no apps block (an older app) leaves them; one cut short does too.
+  ASSERT_TRUE(leostore::applySync(reply, head));
+  ASSERT_TRUE(leostore::applySync(reply, head + "apps 1\napp jobs 4\n# Job plan\n"));
+  leostore::listApps(apps);
+  EXPECT_EQ(apps.size(), 2u);
+
+  // The phone dropped one: it goes from the card.
+  raw = head + "apps 1\napp jobs 2\n# Job plan\nPour the slab = Thu\nendapps\n";
+  ASSERT_TRUE(leostore::applySync(reply, raw));
+  leostore::listApps(apps);
+  ASSERT_EQ(apps.size(), 1u);
+  EXPECT_EQ(apps[0].id, "jobs");
+  ASSERT_TRUE(leostore::applySync(reply, head + "apps 0\nendapps\n"));
+  leostore::listApps(apps);
+  EXPECT_TRUE(apps.empty());
+}
+
+TEST_F(LeoStoreTest, NotesArriveOnceAndAreAskedForAgainWhenCutOff) {
+  const std::string head = "leo-sync 1\nrev 2\ntime 0\nnote \ntasks 0\nend\n";
+  const std::string two = head +
+                          "notes 2 aabbccdd\nnote 3\n# Plan\n> Dec 22\n- one\nnote 1\n# B\nendnotes\n"
+                          "apps 1\napp jobs 2\n# Job plan\nnotes 1 ab\nendapps\n";
+  leo::SyncReply reply;
+  ASSERT_TRUE(leo::parseSyncReply(two, reply));
+  std::string upload;
+  ASSERT_TRUE(leostore::readForUpload(upload));
+  EXPECT_NE(upload.find("#notes 0\n"), std::string::npos) << upload;
+
+  ASSERT_TRUE(leostore::applySync(reply, two));
+  std::vector<leostore::NoteEntry> notes;
+  leostore::listNotes(notes);
+  ASSERT_EQ(notes.size(), 2u);
+  EXPECT_EQ(notes[0].title, "Plan");
+  EXPECT_EQ(notes[0].first, "one");
+  std::vector<leostore::AppEntry> apps;
+  leostore::listApps(apps);
+  ASSERT_EQ(apps.size(), 1u);  // read after the notes were taken out
+  leo::Note note;
+  ASSERT_TRUE(leostore::openNote(1, note));
+  EXPECT_EQ(note.title, "B");
+  EXPECT_FALSE(leostore::openNote(5, note));
+  ASSERT_TRUE(leostore::readForUpload(upload));
+  EXPECT_NE(upload.find("#notes aabbccdd\n"), std::string::npos) << upload;
+
+  // Nothing new, or cut short: they stay.
+  ASSERT_TRUE(leostore::applySync(reply, head));
+  ASSERT_TRUE(leostore::applySync(reply, head + "notes 1 ee\nnote 4\n# X\n"));
+  leostore::listNotes(notes);
+  EXPECT_EQ(notes.size(), 2u);
+
+  // The card refuses one: no key, so the next sync asks again.
+  card().failOpenForWrite = "/leo/notes/01.txt";
+  ASSERT_TRUE(leostore::applySync(reply, head + "notes 1 ee\nnote 1\n# X\nendnotes\n"));
+  card().failOpenForWrite.clear();
+  ASSERT_TRUE(leostore::readForUpload(upload));
+  EXPECT_NE(upload.find("#notes none\n"), std::string::npos) << upload;
+
+  ASSERT_TRUE(leostore::applySync(reply, head + "notes 0 0\nendnotes\n"));
+  leostore::listNotes(notes);
+  EXPECT_TRUE(notes.empty());
+}
+
+TEST_F(LeoStoreTest, NotesAndAppsLeaveTheRestOfTheReplyReadable) {
+  const std::string raw = std::string("leo-sync 1\nrev 2\ntime 0\nnote \ntasks 0\nend\n") + PROGRAM_BLOCK +
+                          "notes 1 aabbccdd\nnote 2\n# Plan\n- one\nendnotes\n"
+                          "apps 1\napp jobs 3\n# Job plan\ntrain 1\nroutine 1\nendapps\n";
+  leo::SyncReply reply;
+  ASSERT_TRUE(leo::parseSyncReply(raw, reply));
+  ASSERT_TRUE(leostore::applySync(reply, raw));
+  EXPECT_EQ(file("/leo/notes/01.txt"), "# Plan\n- one\n");
+  EXPECT_EQ(file("/leo/apps/jobs.txt"), "# Job plan\ntrain 1\nroutine 1\n");
+  leo::Program program;
+  leo::Progress progress;
+  ASSERT_TRUE(leostore::openTraining(program, progress));
+  EXPECT_EQ(program.sessions.size(), 2u);
+  EXPECT_FALSE(has(leostore::ROUTINE_PATH));  // a sheet's words are not a routine
+}
+
+TEST_F(LeoStoreTest, NotesHalfClearedAreAskedForAgain) {
+  // The power went while the notes were being cleared: the key first, then the last file.
+  file("/leo/notes/01.txt") = "# Plan\n";
+  std::string upload;
+  ASSERT_TRUE(leostore::readForUpload(upload));
+  EXPECT_NE(upload.find("#notes none\n"), std::string::npos) << upload;
+  // The first file is the last to go, so what is left is always noticed.
+  file("/leo/notes/02.txt") = "# B\n";
+  card().failRemove = "/leo/notes/01.txt";
+  const std::string raw = "leo-sync 1\nrev 2\ntime 0\nnote \ntasks 0\nend\nnotes 0 0\nendnotes\n";
+  leo::SyncReply reply;
+  ASSERT_TRUE(leo::parseSyncReply(raw, reply));
+  ASSERT_TRUE(leostore::applySync(reply, raw));
+  EXPECT_FALSE(has("/leo/notes/02.txt"));
+}
+
+TEST_F(LeoStoreTest, TheCalendarArrivesOnceAndIsAskedForAgainWhenCutOff) {
+  const std::string head = "leo-sync 1\nrev 2\ntime 0\nnote \ntasks 0\nend\n";
+  const std::string week = "cal 2 aabbccdd\ne 2099-12-24 - - Break\ne 2099-12-25 09:00 09:45 Staff meeting\nendcal\n";
+  const std::string raw = head + PROGRAM_BLOCK + "notes 1 11223344\nnote 1\n# Plan\nendnotes\n" + week +
+                          "apps 1\napp jobs 2\n# Job plan\ncal 1 ee\nendapps\n";
+  leo::SyncReply reply;
+  ASSERT_TRUE(leo::parseSyncReply(raw, reply));
+  std::string upload;
+  ASSERT_TRUE(leostore::readForUpload(upload));
+  EXPECT_NE(upload.find("#cal 0\n"), std::string::npos) << upload;
+  std::vector<leo::CalendarEvent> events;
+  EXPECT_FALSE(leostore::openCalendar(events));
+
+  ASSERT_TRUE(leostore::applySync(reply, raw));
+  EXPECT_EQ(file(leostore::CALENDAR_PATH), week);
+  ASSERT_TRUE(leostore::openCalendar(events));
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[1].title, "Staff meeting");
+  // What stood around it was read too.
+  std::vector<leostore::AppEntry> apps;
+  leostore::listApps(apps);
+  EXPECT_EQ(apps.size(), 1u);
+  leo::Program program;
+  leo::Progress progress;
+  EXPECT_TRUE(leostore::openTraining(program, progress));
+  ASSERT_TRUE(leostore::readForUpload(upload));
+  EXPECT_NE(upload.find("#cal aabbccdd\n"), std::string::npos) << upload;
+
+  // Nothing new, or cut short on the way: it stays.
+  ASSERT_TRUE(leostore::applySync(reply, head));
+  ASSERT_TRUE(leostore::applySync(reply, head + "cal 2 ee\ne 2099-12-24 - - Break\n"));
+  EXPECT_EQ(file(leostore::CALENDAR_PATH), week);
+  // Cut short on the card: asked for again.
+  file(leostore::CALENDAR_PATH) = week.substr(0, week.size() - 9);
+  ASSERT_TRUE(leostore::readForUpload(upload));
+  EXPECT_NE(upload.find("#cal none\n"), std::string::npos) << upload;
+  // The phone shows no calendar here any more.
+  ASSERT_TRUE(leostore::applySync(reply, head + "cal 0 0\nendcal\n"));
+  EXPECT_FALSE(has(leostore::CALENDAR_PATH));
 }

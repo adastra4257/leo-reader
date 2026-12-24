@@ -1,5 +1,8 @@
 #pragma once
 
+#include <LeoApps.h>
+#include <LeoCalendar.h>
+#include <LeoNotes.h>
 #include <LeoRoutine.h>
 #include <LeoTodo.h>
 #include <LeoTrain.h>
@@ -16,7 +19,8 @@
 //   note.txt    Leo's line for today, from the last sync
 //   routine.txt      the week's routine and today's ticks
 //   routine-log.txt  ticks from earlier days the server has not heard of yet
-//   ui.txt           how the reader looks ("dark=1")
+//   calendar.txt     the coming days, from the phone's calendars, as they arrived
+//   ui.txt           how the reader looks ("dark=1", "sleep=private")
 //   last-server.txt  the address Leo last answered at, tried when the
 //                    search finds nothing
 //   train.txt        the training program, from the last sync
@@ -42,6 +46,10 @@ constexpr const char* LAST_SERVER_PATH = "/leo/last-server.txt";
 constexpr const char* TRAIN_PATH = "/leo/train.txt";
 constexpr const char* TRAIN_STATE_PATH = "/leo/train-state.txt";
 constexpr const char* TRAIN_LOG_PATH = "/leo/train-log.txt";
+constexpr const char* APPS_DIR = "/leo/apps";
+constexpr const char* NOTES_DIR = "/leo/notes";
+constexpr const char* CALENDAR_PATH = "/leo/calendar.txt";
+constexpr const char* NOTES_KEY_PATH = "/leo/notes-key.txt";
 
 struct Config {
   // Optional base address of Leo's server, e.g. "http://192.168.1.20:8377".
@@ -102,10 +110,10 @@ bool save(const std::vector<leo::Task>& tasks, uint32_t rev);
 bool readForUpload(std::string& content);
 
 // Stores a complete, already-validated sync reply: the list, the note, the
-// clock, and the training program found in `raw` (the reply as received).
-// Returns false if the list could not be saved; nothing else is changed in
-// that case.
-bool applySync(const leo::SyncReply& reply, const std::string& raw);
+// clock, and the notes, calendar, apps, routine and training program found in `raw` (the
+// reply as received). Returns false if the list could not be saved; the notes,
+// calendar and apps may be in place then, and nothing else is changed.
+bool applySync(const leo::SyncReply& reply, std::string raw);
 
 // The training program and the session in progress. `program.next` and
 // `program.week` already count sessions finished here since the last sync.
@@ -127,6 +135,11 @@ int hourNow();
 bool darkMode();
 bool setDarkMode(bool dark);
 
+// The sleep screen shows the list until the person turns that off (Apps,
+// Settings): then it says only that the reader is asleep. Kept on the card.
+bool privateSleep();
+bool setPrivateSleep(bool hidden);
+
 // Stores the session in progress.
 bool saveProgress(const leo::Progress& progress);
 
@@ -135,6 +148,36 @@ bool finishSession(const leo::Session& session, const leo::Progress& progress);
 
 // Leo's note from the last sync, or empty.
 std::string readNote();
+
+// --- apps: sheets the phone keeps filled (lib/Leo/LeoApps.h) ---
+
+// A note on the card, for Notes in Apps: its title, the line about it (when it
+// was last changed) and the first words of it.
+struct NoteEntry {
+  size_t index = 0;
+  std::string title;
+  std::string about;
+  std::string first;
+};
+// The notes from the last sync, in the phone's order.
+void listNotes(std::vector<NoteEntry>& out);
+bool openNote(size_t index, leo::Note& out);
+
+// The events from the last sync, from today on. False when there are none here.
+bool openCalendar(std::vector<leo::CalendarEvent>& out);
+
+struct AppEntry {
+  std::string id;
+  std::string title;
+  std::string about;
+  // The name of its icon on the Apps tab; empty for none.
+  std::string icon;
+};
+
+// The apps on the card, by title. Empty when there are none.
+void listApps(std::vector<AppEntry>& out);
+// False when the app's file is missing or unreadable.
+bool openApp(const std::string& id, leo::AppSheet& out);
 
 // Appends one task line to the inbox. Safe at any time.
 bool appendInbox(const std::string& line);
